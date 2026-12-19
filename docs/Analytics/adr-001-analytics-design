@@ -1,0 +1,38 @@
+# ADR 001 — Commander simulation analytics
+
+**Status** Proposed
+
+## Context
+
+Forge is an open-source rules engine and game client for Magic: The Gathering. Deck performance depends on interactions that are hard to infer from a deck list, including triggered abilities, replacement effects, and the ordering of continuous effects. In a four-player Commander game, three opponents can also affect when a deck develops its board, what it attacks, and how long it stays in the game. Repeated games can help answer questions such as whether changing a deck's card-draw package improves its win rate or helps it stay in the game longer against the same opponents.
+
+Forge already runs full AI-versus-AI games without opening the GUI. The `sim` entry point accepts a list of decks, a game format, a game count, a random seed, and AI profiles. For Commander it registers each supplied deck with the Commander setup and assigns it an AI player. Those players use Forge's existing game AI. The command prints individual results and can print game logs, which are useful for inspecting a game. The analytics project needs structured measurements that can be aggregated across many games and compared across runs. [Simulation command documentation](../AI.md) · [SimulateMatch](../../forge-gui-desktop/src/main/java/forge/view/SimulateMatch.java)
+
+## Proposed decision
+
+Use Forge's rules engine and AI controllers to play batches of four-player, free-for-all Commander games with four supplied deck lists. Build analytics around the existing headless simulation path. Treat a full game as the unit of simulation and a seat within that game as the unit for deck-level measurements. Give each seat its own identity so the same deck can appear multiple times in one lineup.
+
+Collect measurements from authoritative game state and resolved gameplay events. Forge exposes a game event subscription interface and a structured `GameOutcome`, which are starting points for collection. Verify that the available signals contain the context each metric requires. For example, a card moving from the library to the hand can occur without a draw, and the last turn of the game can be several turns after a player was eliminated. [Game](../../forge-game/src/main/java/forge/game/Game.java) · [GameOutcome](../../forge-game/src/main/java/forge/game/GameOutcome.java)
+
+## Goals
+
+- **Run repeatable batches.** Accept four Commander deck lists and a requested game count. Record the exact deck inputs or stable references to them, the Forge and card data versions, AI settings, the random seed, and each game's seating and starting player. Verify reproducibility under a fixed configuration before promising identical reruns.
+- **Measure deck behavior and outcomes.** Capture one result per attempted game and one result per seat. Retain per-game measurements so aggregate values can be checked and distributions can be compared.
+- **Support controlled deck comparisons.** Compare a deck revision against the same three opposing decks under the same AI settings and a consistent seating and starting-player policy. Report sample sizes, win rates, and distributions for the initial metrics. Track draws, timeouts, and errors explicitly so readers can see which games contributed to each result.
+- **Support configurable AI personas.** Assign and record a named AI profile for each seat independently of its deck. Build on Forge's existing profiles to vary behaviors such as attacking into potential trades and weighing board development against keeping mana available for instant-speed interaction. Keep personas fixed when comparing deck revisions. To measure a persona's effect, hold the lineup and other profiles fixed, vary one seat's profile, and check for changes in both outcomes and the intended behavior. For example, measure how often that seat ends its turn with enough mana to cast an instant-speed interaction spell in hand. [AI profile settings](../../forge-ai/src/main/java/forge/ai/AiProps.java) · [Mana reservation scoring](../../forge-ai/src/main/java/forge/ai/simulation/FlatMonteCarloPicker.java)
+- **Run at batch scale.** Measure throughput and resource use on representative lineups. Limit how long a single game can run and preserve completed results when another game times out or fails. Determine practical batch sizes from benchmarks.
+
+## Initial metrics
+
+| Metric | Definition |
+| --- | --- |
+| Outcome and win rate | Use Forge's recorded outcome to identify the winning seat or a draw. Divide a deck's winning seat results by its seat results in rules-completed games, including draws. Report timed-out and failed games alongside the denominator. |
+| Cards drawn | Count actual draws credited to each seat during play. Exclude opening hands and mulligan setup, prevented draws, and effects that move cards into hand without drawing them. |
+| Damage dealt | Count actual combat and noncombat damage dealt to opposing players. Credit it to the source's controller when dealt. Track damage separately from direct life loss. |
+| Turn lost | Record the game's turn number when Forge records that a player lost. Record the turn in progress even when it belongs to another player. Leave the value unset for seats without a recorded loss and track the final game turn separately. |
+
+## Interpretation and scope
+
+Results describe how the supplied decks perform against the specified opponents under Forge's card implementations and AI settings. More games reduce sampling noise within that setup. They leave systematic effects from AI heuristics, card implementation gaps, and lineup selection in the results. Decks that depend on sequencing, negotiation, or threat assessment can play differently at a human table.
+
+The first milestone is a headless batch with structured per-game and per-seat results, aggregate comparisons, and per-seat selection of existing AI profiles. Metric definitions should be validated against known game sequences and completed games, including draws and early eliminations. The runner interface, instrumentation points, output format, and execution model remain open. Other formats, new AI decision logic, and a reporting UI are outside this milestone.
