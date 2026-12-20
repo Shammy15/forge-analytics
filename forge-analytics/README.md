@@ -1,6 +1,6 @@
 # Forge Analytics
 
-The CLI runs one headless four-AI Commander game and writes a versioned JSON result for the whole table. Choose the seat whose deck you want to study with the `focus-seat` argument. See [ADR 003](../docs/Analytics/adr-003-single-game-analytics) for the implementation boundary and [ADR 002](../docs/Analytics/adr-002-batch-runner-poc) for the planned batch runner.
+The CLI runs one headless four-AI Commander game and writes a versioned JSON result for the whole table. Give it the deck you want to study with `--target-deck` and the three opposing decks with `--opponent-deck`. All four seats use Forge's AI. See [ADR 003](../docs/Analytics/adr-003-single-game-analytics) for the implementation boundary and [ADR 002](../docs/Analytics/adr-002-batch-runner-poc) for the planned batch runner.
 
 ## Build and run
 
@@ -13,16 +13,23 @@ lineup=forge-gui/res/quest/commanderprecons
 profile_home=$(mktemp -d)
 java -Duser.home="$profile_home" \
   -jar forge-analytics/target/forge-analytics-2.0.17-SNAPSHOT-jar-with-dependencies.jar \
-  forge-gui 123 2 "$profile_home/game-123.json" \
-  "$lineup/Heavenly Inferno [COM] [2011].dck" \
-  "$lineup/Devour for Power [COM] [2011].dck" \
-  "$lineup/Political Puppets [COM] [2011].dck" \
-  "$lineup/Counterpunch [COM] [2011].dck"
+  --assets forge-gui --seed 123 --output "$profile_home/game-123.json" \
+  --target-deck "$lineup/Devour for Power [COM] [2011].dck" --target-seat 2 \
+  --opponent-deck "$lineup/Heavenly Inferno [COM] [2011].dck" \
+  --opponent-deck "$lineup/Political Puppets [COM] [2011].dck" \
+  --opponent-deck "$lineup/Counterpunch [COM] [2011].dck"
 ```
 
 The example uses the checkout's matching `forge-gui` resources and an isolated profile on macOS and Linux. On Windows, Forge resolves its profile through `APPDATA` and `LOCALAPPDATA`. Use the jar name for your build version. The output path needs an existing parent directory and a new filename. The 120-second game limit exits with code 124 on timeout. Successful completion writes one JSON document.
 
-The deck arguments are in seat order. Append four profile names in the same order to configure the AI, for example `Default Reckless Default Default`. The default is `Default` for every seat. Unknown profiles and decks that fail Forge's Commander conformance checks are rejected before the game starts.
+The target defaults to seat 1. Use `--target-seat` to place it in a different seat. The opponents fill the remaining seats in command-line order. Use `--target-profile Reckless` to change the target's AI, and repeat `--opponent-profile` three times to change opponent profiles in their supplied order. Every seat defaults to `Default`. Unknown profiles and decks that fail Forge's Commander conformance checks are rejected before the game starts.
+
+## Supply your own decks
+
+Pass local file paths for each deck. Forge's bundled precons are ordinary `.dck` files, and your own files can live in any directory.
+
+- **Forge deck file**. Open Forge's **Commander Deck Editor**, choose **Import Deck**, paste the list, and save it. Use **Save Deck As** to put a `.dck` file in a folder you choose. You can also pass an existing saved `.dck` directly. By default on macOS, Commander decks are under `~/Library/Application Support/Forge/decks/commander`. Forge's profile settings can change that location. Use an absolute path to the `.dck` if you run analytics with an isolated profile as shown above. [Forge deck editor](../forge-gui-desktop/src/main/java/forge/screens/deckeditor/controllers/CCurrentDeck.java) · [Forge data paths](../forge-gui/src/main/java/forge/localinstance/properties/ForgeProfileProperties.java)
+- **Plain text deck list**. Pass a local UTF-8 `.txt` with an explicit `Commander` section and a `Deck` or `Main` section. Use lines such as `1 Isamaru, Hound of Konda` under `Commander` and `99 Plains` under `Deck`. The CLI uses Forge's deck recognizer and reports unrecognized entries so you can correct the source list. [Forge deck recognizer](../forge-core/src/main/java/forge/deck/DeckRecognizer.java)
 
 ## Read the result
 
@@ -37,5 +44,5 @@ The Forge version string comes from the runtime build. For comparisons, retain t
 ## Run the focused tests
 
 ```sh
-mvn -pl forge-analytics -am -Dtest=ForgeGameMetricsTest -Dsurefire.failIfNoSpecifiedTests=false test
+mvn -pl forge-analytics -am -Dtest=GameArgumentsTest,ForgeCommanderTest -Dsurefire.failIfNoSpecifiedTests=false test
 ```

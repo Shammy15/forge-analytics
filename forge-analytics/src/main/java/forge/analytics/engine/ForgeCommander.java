@@ -5,8 +5,6 @@ import forge.ai.AiProfileUtil;
 import forge.ai.LobbyPlayerAi;
 import forge.analytics.metrics.GameResult;
 import forge.deck.Deck;
-import forge.deck.DeckFormat;
-import forge.deck.io.DeckSerializer;
 import forge.game.Game;
 import forge.game.GameRules;
 import forge.game.GameType;
@@ -15,13 +13,10 @@ import forge.game.player.RegisteredPlayer;
 import forge.gui.GuiBase;
 import forge.model.FModel;
 import forge.util.BuildInfo;
-import forge.util.FileSection;
 import forge.util.MyRandom;
 import forge.view.TimeLimitedCodeBlock;
 
 import java.io.File;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -70,15 +65,7 @@ public final class ForgeCommander {
             }
             Path path = input.deckFile().toAbsolutePath().normalize();
             byte[] contents = Files.readAllBytes(path);
-            String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(contents)).toString();
-            if (text.startsWith("\uFEFF")) {
-                text = text.substring(1);
-            }
-            Deck deck = DeckSerializer.fromSections(FileSection.parseSections(text.lines().toList()));
-            String problem = DeckFormat.Commander.getDeckConformanceProblem(deck);
-            if (problem != null) {
-                throw new IllegalArgumentException("Invalid Commander deck " + path + ": " + problem);
-            }
+            Deck deck = CommanderDecks.read(path, contents);
 
             LobbyPlayerAi ai = new LobbyPlayerAi("Seat " + (registrations.size() + 1), null);
             ai.setAiProfile(profile);

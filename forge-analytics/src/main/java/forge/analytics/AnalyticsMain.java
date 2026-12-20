@@ -10,13 +10,17 @@ import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.TimeoutException;
 
 public final class AnalyticsMain {
-    private static final String USAGE = "Usage: forge-analytics <assets-dir> <seed> <focus-seat 1-4> <output.json> "
-            + "<deck1.dck> <deck2.dck> <deck3.dck> <deck4.dck> [profile1 profile2 profile3 profile4]";
+    private static final String USAGE = """
+            Usage: forge-analytics --assets <assets-dir> --seed <number> --output <result.json>
+              --target-deck <.dck or .txt> --opponent-deck <.dck or .txt>
+              --opponent-deck <.dck or .txt> --opponent-deck <.dck or .txt>
+              [--target-seat <1-4>] [--target-profile <name>] [--opponent-profile <name> ...]
+            Repeat --opponent-profile three times to set profiles in opponent order.
+            Defaults: target seat 1, Default AI for every seat.
+            """;
     private static final Gson JSON = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
 
     private AnalyticsMain() {}
@@ -43,25 +47,13 @@ public final class AnalyticsMain {
     }
 
     private static void run(String[] args) throws Exception {
-        if (args.length != 8 && args.length != 12) {
-            throw new IllegalArgumentException("Supply four decks and either zero or four AI profiles.");
-        }
-        long seed = Long.parseLong(args[1]);
-        int focusSeat = Integer.parseInt(args[2]);
-        if (focusSeat < 1 || focusSeat > 4) {
-            throw new IllegalArgumentException("Focus seat must be between 1 and 4.");
-        }
-        Path assets = Path.of(args[0]).toAbsolutePath().normalize();
-        Path output = Path.of(args[3]).toAbsolutePath().normalize();
+        GameArguments game = GameArguments.parse(args);
+        Path output = game.output();
         if (Files.exists(output) || !Files.isDirectory(output.getParent())) {
             throw new IllegalArgumentException("Choose a new output file in an existing directory: " + output);
         }
 
-        List<ForgeCommander.SeatInput> seats = new ArrayList<>();
-        for (int i = 0; i < 4; i++) {
-            seats.add(new ForgeCommander.SeatInput(Path.of(args[4 + i]), args.length == 12 ? args[8 + i] : "Default"));
-        }
-        GameResult result = new ForgeCommander(assets).play(seed, focusSeat, seats);
+        GameResult result = new ForgeCommander(game.assets()).play(game.seed(), game.targetSeat(), game.seats());
         writeResult(output, result);
         System.out.println("Game result written to " + output);
     }

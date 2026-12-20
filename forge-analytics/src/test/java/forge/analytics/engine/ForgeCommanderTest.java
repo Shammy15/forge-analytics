@@ -25,6 +25,7 @@ import forge.game.zone.ZoneType;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -34,8 +35,9 @@ import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
+import static org.testng.Assert.expectThrows;
 
-public class ForgeGameMetricsTest {
+public class ForgeCommanderTest {
     private Path assets;
 
     @BeforeClass
@@ -43,6 +45,23 @@ public class ForgeGameMetricsTest {
         System.setProperty("java.awt.headless", "true");
         assets = Path.of(System.getProperty("forge.analytics.testAssets")).toAbsolutePath().normalize();
         new ForgeCommander(assets);
+    }
+
+    @Test
+    public void importsTextWithAnExplicitCommanderAndRejectsUnknownCards() {
+        Path path = Path.of("White deck.txt");
+        String text = "Commander\n1 Isamaru, Hound of Konda\n\nDeck\n99 Plains\n";
+        Deck deck = CommanderDecks.read(path, text.getBytes(StandardCharsets.UTF_8));
+        assertEquals(deck.getName(), "White deck");
+        assertEquals(deck.getCommanders().get(0).getName(), "Isamaru, Hound of Konda");
+        assertEquals(deck.getMain().countAll(), 99);
+
+        IllegalArgumentException unknown = expectThrows(IllegalArgumentException.class, () ->
+                CommanderDecks.read(path, (text + "1 Made Up Card Name\n").getBytes(StandardCharsets.UTF_8)));
+        assertTrue(unknown.getMessage().contains("Made Up Card Name"));
+        IllegalArgumentException missingCommander = expectThrows(IllegalArgumentException.class, () ->
+                CommanderDecks.read(path, text.replace("Commander\n", "").getBytes(StandardCharsets.UTF_8)));
+        assertTrue(missingCommander.getMessage().contains("explicit Commander section"));
     }
 
     @Test
