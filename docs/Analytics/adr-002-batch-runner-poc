@@ -1,0 +1,43 @@
+# ADR 002 — Headless Commander batch runner
+
+**Status** Proposed
+
+## Context
+
+The single-game POC runs four Forge AI players against one another with the actual Commander rules. It records outcomes, per-seat metrics, and an optional detailed view of gameplay. The next milestone is to run the same experiment over many seeds with bounded concurrency, recoverable execution, and comparable results. [Analytics design](adr-001-analytics-design) · [Single-game POC](POC/README.md)
+
+Forge is an actively maintained upstream project. Keeping the rules engine and AI implementations intact lets analytics adopt newer Forge releases and fixes without reapplying performance patches to card interactions, phase handling, or AI heuristics. The batch runner should get its performance gains from how it runs games and collects results. Keep the calls that depend on Forge together in the worker so upgrades have a small integration surface and can be tested against the same analytics contract.
+
+The 12-seed pilot measured 2.25 completed games per minute with one worker, 2.86 with two, and 2.46 with four. Two workers timed out on one seed. Four timed out on three. The workflow profile found that evaluating candidate plays accounted for much of the runtime, while measured thread handoff was small. Use the pilot as a baseline for this lineup and machine. Long games and CPU contention can change the best worker count. [Worker benchmark](POC/benchmark.md) · [Workflow profile](POC/workflow-profile.md)
+
+## Proposed decision
+
+Build a standalone headless coordinator with a configurable number of persistent Forge worker JVMs. Start with two workers for the first local pilot. Each worker loads Forge and its card data once, then plays one game at a time. The coordinator gives the next queued game to a worker as soon as it is free. This lets a long game occupy one worker while the others continue processing the shared queue.
+
+The Forge-facing worker should follow the setup already demonstrated by `CommanderGame.java`. Register four AI seats, apply Commander rules, subscribe the metrics collector to the new game, and call `Match.startGame()`. Construct a fresh match, game, AI registrations, and mutable deck state on every attempt. A persistent worker can retain loaded resources, while a fresh `Match` prevents the previous outcome from influencing starting-player selection. The coordinator owns scheduling, time limits, and persistence. Keep Forge-specific types inside the worker and exchange plain configuration and result records over a channel separate from engine diagnostics. [Minimal runner](POC/CommanderGame.java) · [Match history and starting-player behavior](Research/game-state-and-history.md)
+
+## Run configuration and Forge upgrades
+
+- Accept four Forge deck files, an optional AI profile per seat, a game count, a base seed or explicit seed list, a worker limit, and a per-attempt timeout. Use Forge's Commander deck checks at preflight so invalid inputs surface before they enter the queue. Start with Forge's heuristic AI and the existing named profiles.
+- Materialize a game plan before execution. Assign stable game IDs, per-game seeds, and seat assignments. Set the seed inside the worker before it creates and starts each game. Record the starting seat Forge actually selects. Use a fixed lineup for the first batch. Add a deterministic seat rotation for controlled deck comparisons once the baseline runner works.
+- Pin one Forge build and matching resource set per batch. Record the artifact version or digest, card resources, JDK version, exact deck inputs, effective AI profiles, and worker settings in the run manifest. Select another supported Forge build in a new run. Use a small smoke fixture and metric checks when upgrading, since Forge can change its API, card behavior, or AI choices across releases.
+- Treat seeds as a way to repeat an experiment's inputs. The worker pilot observed a different turn count for one seed under a different worker layout. Check stability across repeated games, worker reuse, and concurrency changes before promising exact replay or using seed pairing to attribute small performance differences. [Per-seed benchmark results](POC/benchmark.md#per-seed-results)
+
+## Results and recovery
+
+Write a local run manifest and an append-only JSON Lines journal. The coordinator is the sole writer. Each attempt record includes the planned game ID, attempt number, seed, seating, worker ID, execution status, and elapsed time. A rules-completed attempt includes the starting seat, outcome, final turn, and all four seat summaries in the same record. The initial seat fields follow ADR 001, with the POC's own-turn and extra-turn counts available for interpreting game length.
+
+Write and flush the complete attempt record before giving the worker more work. On resume, validate the manifest, recover complete journal records, and requeue games that have no terminal attempt. If the final write was interrupted, recover the complete records and discard the incomplete tail. Use the game ID and attempt number to tie retries to the original plan and select at most one rules-completed result per game for aggregation.
+
+The coordinator enforces the deadline externally. On a timeout, record the failure, terminate the worker, and replace it before assigning more work to that slot. Record engine errors and timeouts separately from Forge draws. Support rerunning timed-out game IDs with the same seed and seating at lower concurrency. Keep the original attempts and record the retry conditions. Report how many games completed and how many remain unresolved, because losing disproportionately long games can skew deck comparisons.
+
+Collect the minimum events needed for the summary during batches. Detailed Markdown reports with hands, board snapshots, and native game logs remain available for individual seeds through the POC. Keep them off the default batch path. Local files are sufficient for this milestone, and the batch runner can be tested without a database or desktop UI. [Detailed report and metric definitions](POC/README.md)
+
+## Validation before increasing batch size
+
+1. **Check parity with the POC.** Run a known seed through one worker and compare the winner, final turn, and each seat's metrics with the standalone run. Validate draw, damage, and loss timing with controlled cases, including draw replacements, prevented damage, control changes, and early elimination.
+2. **Exercise recovery.** Force a timeout and a worker exit. Interrupt a run and resume it. Verify that subsequent games finish, prior results remain readable, and aggregation counts each planned game at most once.
+3. **Measure throughput with collection enabled.** Repeat the same seed plan with one, two, and four workers using the same Forge build and timeout. Record completed games per minute, completed and unresolved counts, median and slowest game times, and process memory. Compare outcomes and per-seat stats on common completed seeds. The existing pilot measured throughput with the analytics collector disabled, so it is a reference for evaluating the additional collection cost.
+4. **Try a second supported Forge build.** Run the smoke fixture and metric checks, then record any observed behavior differences. This validates the upgrade path before the runner depends on several releases.
+
+The first implementation is complete when it can run a finite batch, export queryable results, resume after interruption, and produce a throughput comparison with the existing pilot. Rules changes, custom AI strategies, and distributed execution can be evaluated independently after that milestone.
