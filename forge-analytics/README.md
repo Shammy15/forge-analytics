@@ -4,23 +4,23 @@ The CLI runs one headless four-AI Commander game and writes a versioned JSON res
 
 ## Build and run
 
-From the repository root with a Java 17 or newer JDK and Maven:
+Run the example from the repository root with a Java 17 or newer JDK and Maven. Arthur Marigold Knight is the target against Eshki, Green Goblin, and Teval.
 
 ```sh
 mvn -pl forge-analytics -am -DskipTests package
 
-lineup=forge-gui/res/quest/commanderprecons
+lineup="$HOME/Library/Application Support/Forge/decks/commander"
 profile_home=$(mktemp -d)
 java -Duser.home="$profile_home" \
   -jar forge-analytics/target/forge-analytics-2.0.17-SNAPSHOT-jar-with-dependencies.jar \
-  --assets forge-gui --seed 123 --output "$profile_home/game-123.json" \
-  --target-deck "$lineup/Devour for Power [COM] [2011].dck" --target-seat 2 \
-  --opponent-deck "$lineup/Heavenly Inferno [COM] [2011].dck" \
-  --opponent-deck "$lineup/Political Puppets [COM] [2011].dck" \
-  --opponent-deck "$lineup/Counterpunch [COM] [2011].dck"
+  --assets forge-gui --seed 123 --output "$profile_home/arthur-123.json" \
+  --target-deck "$lineup/Arthur Marigold Knight.dck" \
+  --opponent-deck "$lineup/Eshki.dck" \
+  --opponent-deck "$lineup/Green Goblin.dck" \
+  --opponent-deck "$lineup/Teval.dck"
 ```
 
-The example uses the checkout's matching `forge-gui` resources and an isolated profile on macOS and Linux. On Windows, Forge resolves its profile through `APPDATA` and `LOCALAPPDATA`. Use the jar name for your build version. The output path needs an existing parent directory and a new filename. The 120-second game limit exits with code 124 on timeout. Successful completion writes one JSON document.
+On macOS, `lineup` points to Forge's default saved Commander deck folder. Adjust it if your decks are stored elsewhere. The example uses the checkout's matching `forge-gui` resources and an isolated profile on macOS and Linux. On Windows, Forge resolves its profile through `APPDATA` and `LOCALAPPDATA`. Use the jar name for your build version. The output path needs an existing parent directory and a new filename. The 120-second game limit exits with code 124 on timeout. Successful completion writes one JSON document.
 
 The target defaults to seat 1. Use `--target-seat` to place it in a different seat. The opponents fill the remaining seats in command-line order. Use `--target-profile Reckless` to change the target's AI, and repeat `--opponent-profile` three times to change opponent profiles in their supplied order. Every seat defaults to `Default`. Unknown profiles and decks that fail Forge's Commander conformance checks are rejected before the game starts.
 
