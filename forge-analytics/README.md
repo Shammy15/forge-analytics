@@ -1,0 +1,48 @@
+# Forge Analytics
+
+The CLI runs one headless four-AI Commander game and writes a versioned JSON result for the whole table. Give it the deck you want to study with `--target-deck` and the three opposing decks with `--opponent-deck`. All four seats use Forge's AI. See [ADR 003](../docs/Analytics/adr-003-single-game-analytics) for the implementation boundary and [ADR 002](../docs/Analytics/adr-002-batch-runner-poc) for the planned batch runner.
+
+## Build and run
+
+Run the example from the repository root with a Java 17 or newer JDK and Maven. Arthur Marigold Knight is the target against Eshki, Green Goblin, and Teval.
+
+```sh
+mvn -pl forge-analytics -am -DskipTests package
+
+lineup="$HOME/Library/Application Support/Forge/decks/commander"
+profile_home=$(mktemp -d)
+java -Duser.home="$profile_home" \
+  -jar forge-analytics/target/forge-analytics-2.0.17-SNAPSHOT-jar-with-dependencies.jar \
+  --assets forge-gui --seed 123 --output "$profile_home/arthur-123.json" \
+  --target-deck "$lineup/Arthur Marigold Knight.dck" \
+  --opponent-deck "$lineup/Eshki.dck" \
+  --opponent-deck "$lineup/Green Goblin.dck" \
+  --opponent-deck "$lineup/Teval.dck"
+```
+
+On macOS, `lineup` points to Forge's default saved Commander deck folder. Adjust it if your decks are stored elsewhere. The example uses the checkout's matching `forge-gui` resources and an isolated profile on macOS and Linux. On Windows, Forge resolves its profile through `APPDATA` and `LOCALAPPDATA`. Use the jar name for your build version. The output path needs an existing parent directory and a new filename. The 120-second game limit exits with code 124 on timeout. Successful completion writes one JSON document.
+
+The target defaults to seat 1. Use `--target-seat` to place it in a different seat. The opponents fill the remaining seats in command-line order. Use `--target-profile Reckless` to change the target's AI, and repeat `--opponent-profile` three times to change opponent profiles in their supplied order. Every seat defaults to `Default`. Unknown profiles and decks that fail Forge's Commander conformance checks are rejected before the game starts.
+
+## Supply your own decks
+
+Pass local file paths for each deck. Forge's bundled precons are ordinary `.dck` files, and your own files can live in any directory.
+
+- **Forge deck file**. Open Forge's **Commander Deck Editor**, choose **Import Deck**, paste the list, and save it. Use **Save Deck As** to put a `.dck` file in a folder you choose. You can also pass an existing saved `.dck` directly. By default on macOS, Commander decks are under `~/Library/Application Support/Forge/decks/commander`. Forge's profile settings can change that location. Use an absolute path to the `.dck` if you run analytics with an isolated profile as shown above. [Forge deck editor](../forge-gui-desktop/src/main/java/forge/screens/deckeditor/controllers/CCurrentDeck.java) · [Forge data paths](../forge-gui/src/main/java/forge/localinstance/properties/ForgeProfileProperties.java)
+- **Plain text deck list**. Pass a local UTF-8 `.txt` with an explicit `Commander` section and a `Deck` or `Main` section. Use lines such as `1 Isamaru, Hound of Konda` under `Commander` and `99 Plains` under `Deck`. The CLI uses Forge's deck recognizer and reports unrecognized entries so you can correct the source list. [Forge deck recognizer](../forge-core/src/main/java/forge/deck/DeckRecognizer.java)
+
+## Read the result
+
+The result includes the seed, focus seat, starting seat, winner or draw, game end reason, final game turn, and elapsed match time. Each seat has its deck file and content hash, AI profile and profile file hash, outcome, damage dealt to other players, damage taken, cards drawn, land plays, and turn counters.
+
+- `lossGameTurn` comes from the first observation of a loss on the shared turn timeline. A loss first seen as the next turn starts is attributed to the preceding turn. A draw can have a null winner even when some seats have individual loss reasons.
+- `completedOwnTurns` includes turns that reached the next turn while the seat was still alive. The landless and empty-hand counters use that denominator. A turn without a land play can include either an unavailable land or a land the AI chose to hold.
+- A `null` counter accompanied by `incompleteMetricsReasons` means the collector lacks a reliable total. A game restart or a snapshot restore can invalidate the observed history. The game outcome remains useful in those cases.
+
+The Forge version string comes from the runtime build. For comparisons, retain the matching checkout revision and resources with your input deck files. Use the [POC](../docs/Analytics/POC/README.md) for a detailed Markdown report on a specific seed.
+
+## Run the focused tests
+
+```sh
+mvn -pl forge-analytics -am -Dtest=GameArgumentsTest,ForgeCommanderTest -Dsurefire.failIfNoSpecifiedTests=false test
+```
