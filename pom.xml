@@ -68,6 +68,7 @@
         <module>forge-gui</module>
         <module>forge-gui-mobile</module>
         <module>forge-gui-mobile-dev</module>
+        <module>forge-analytics-engine</module>
         <module>forge-gui-desktop</module>
         <module>forge-analytics</module>
         <module>forge-lda</module>

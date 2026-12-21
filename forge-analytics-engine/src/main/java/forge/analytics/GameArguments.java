@@ -1,5 +1,6 @@
 package forge.analytics;
 
+import forge.analytics.engine.AiSearchMode;
 import forge.analytics.engine.ForgeCommander.SeatInput;
 
 import java.nio.file.Path;
@@ -8,7 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-record GameArguments(Path assets, long seed, Path output, int targetSeat, List<SeatInput> seats) {
+record GameArguments(Path assets, long seed, Path output, int targetSeat, List<SeatInput> seats, AiSearchMode searchMode) {
     private static final String DEFAULT_PROFILE = "Default";
 
     static GameArguments parse(String[] args) {
@@ -24,7 +25,7 @@ record GameArguments(Path assets, long seed, Path output, int targetSeat, List<S
             switch (option) {
                 case "--opponent-deck" -> opponents.add(value);
                 case "--opponent-profile" -> profiles.add(value);
-                case "--assets", "--seed", "--output", "--target-deck", "--target-seat", "--target-profile" -> {
+                case "--assets", "--seed", "--output", "--target-deck", "--target-seat", "--target-profile", "--ai-search" -> {
                     if (options.putIfAbsent(option, value) != null) {
                         throw new IllegalArgumentException("Specify " + option + " only once.");
                     }
@@ -54,7 +55,8 @@ record GameArguments(Path assets, long seed, Path output, int targetSeat, List<S
             seats.add(new SeatInput(Path.of(opponents.get(i)), profiles.isEmpty() ? DEFAULT_PROFILE : profiles.get(i)));
         }
         seats.add(targetSeat - 1, target);
-        return new GameArguments(assets, seed, output, targetSeat, List.copyOf(seats));
+        return new GameArguments(assets, seed, output, targetSeat, List.copyOf(seats),
+                AiSearchMode.parse(options.getOrDefault("--ai-search", "heuristic")));
     }
 
     private static String required(Map<String, String> options, String option) {

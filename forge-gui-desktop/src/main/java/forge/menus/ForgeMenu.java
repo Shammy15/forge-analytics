@@ -16,6 +16,7 @@ import javax.swing.event.PopupMenuListener;
 import javax.swing.text.JTextComponent;
 
 import forge.Singletons;
+import forge.analytics.CommanderAnalyticsDialog;
 import forge.gamemodes.replay.ReplayLauncher;
 import forge.gui.GuiUtils;
 import forge.screens.home.online.OnlineMenu;
@@ -81,6 +82,7 @@ public final class ForgeMenu {
         addSeparator();
         add(OnlineMenu.getMenu());
         add(getMenuItem_Replays());
+        add(GuiUtils.createMenuItem("Commander Analytics...", null, CommanderAnalyticsDialog::showDialog, true, false));
         addSeparator();
         add(getMenuItem_Restart());
         add(getMenuItem_Exit());

@@ -1,6 +1,5 @@
 package forge.analytics.engine;
 
-import forge.GuiDesktop;
 import forge.ai.AiProfileUtil;
 import forge.ai.LobbyPlayerAi;
 import forge.analytics.metrics.GameResult;
@@ -10,13 +9,10 @@ import forge.game.GameRules;
 import forge.game.GameType;
 import forge.game.Match;
 import forge.game.player.RegisteredPlayer;
-import forge.gui.GuiBase;
-import forge.model.FModel;
 import forge.util.BuildInfo;
 import forge.util.MyRandom;
-import forge.view.TimeLimitedCodeBlock;
+import forge.util.TimeLimitedCodeBlock;
 
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -41,17 +37,9 @@ public final class ForgeCommander {
             throw new IllegalArgumentException("Expected a Forge assets directory containing res/cardsfolder: " + assets);
         }
         this.assets = assets;
-        // Forge's console simulation uses this adapter for desktop resources too.
-        GuiBase.setInterface(new GuiDesktop() {
-            @Override
-            public String getAssetsDir() {
-                return assets + File.separator;
-            }
-        });
-        FModel.initialize(null, null);
     }
 
-    public GameResult play(long seed, int focusSeat, List<SeatInput> inputs) throws Exception {
+    public GameResult play(long seed, int focusSeat, List<SeatInput> inputs, AiSearchMode searchMode) throws Exception {
         if (inputs.size() != 4 || focusSeat < 1 || focusSeat > 4) {
             throw new IllegalArgumentException("A Commander game requires four seats and a valid focus seat.");
         }
@@ -80,6 +68,7 @@ public final class ForgeCommander {
         Match match = new Match(rules, registrations, "Commander analytics");
         MyRandom.setRandom(new Random(seed));
         Game game = match.createGame();
+        searchMode.configure(game);
         game.setNoGUIUser();
         ForgeGameMetrics metrics = new ForgeGameMetrics(game, metadata);
         game.subscribeToEvents(metrics);
@@ -87,7 +76,7 @@ public final class ForgeCommander {
         long started = System.nanoTime();
         TimeLimitedCodeBlock.runWithTimeout(() -> match.startGame(game), 120, TimeUnit.SECONDS);
         long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-        return metrics.result(seed, focusSeat, BuildInfo.getVersionString(), assets, elapsed);
+        return metrics.result(seed, focusSeat, BuildInfo.getVersionString(), assets, elapsed, searchMode);
     }
 
     private static String sha256(byte[] contents) {

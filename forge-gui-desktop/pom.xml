@@ -320,6 +320,11 @@ try {
     <dependencies>
         <dependency>
             <groupId>forge</groupId>
+            <artifactId>forge-analytics-engine</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>forge</groupId>
             <artifactId>forge-core</artifactId>
             <version>${project.version}</version>
         </dependency>
