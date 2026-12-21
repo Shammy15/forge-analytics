@@ -7,6 +7,8 @@ import forge.game.GameLogEntry;
 import forge.game.GameLogEntryType;
 import forge.game.GameOutcome;
 import forge.game.event.GameEvent;
+import forge.game.event.GameEventAttackersDeclared;
+import forge.game.event.GameEventPlayerPriority;
 import forge.game.event.GameEventGameRestarted;
 import forge.game.event.GameEventGameStarted;
 import forge.game.event.GameEventLandPlayed;
@@ -31,6 +33,7 @@ import java.util.Set;
 /** Reads the live game's events and counters. It never submits an action to the engine. */
 public final class ForgeGameMetrics {
     private final Game game;
+    private final ArthurDiagnostics arthurDiagnostics;
     private final Map<Integer, Seat> seats = new LinkedHashMap<>();
     private final Set<String> incompleteReasons = new LinkedHashSet<>();
     private final List<TurnLogEntry> turnLog = new ArrayList<>();
@@ -43,6 +46,7 @@ public final class ForgeGameMetrics {
 
     ForgeGameMetrics(Game game, List<ForgeCommander.SeatMetadata> metadata) {
         this.game = game;
+        arthurDiagnostics = new ArthurDiagnostics(game);
         players = List.copyOf(game.getRegisteredPlayers());
         for (Player player : players) {
             int index = seats.size();
@@ -64,6 +68,11 @@ public final class ForgeGameMetrics {
     }
 
     private void collect(GameEvent event) {
+        if (event instanceof GameEventPlayerPriority priority) {
+            arthurDiagnostics.onPriority(seat(priority.priority()).player, priority.phase());
+        } else if (event instanceof GameEventAttackersDeclared declared) {
+            arthurDiagnostics.onAttackersDeclared(seat(declared.player()).player);
+        }
         // Forge publishes TurnBegan before the new turn's actions. A loss first visible there
         // happened before that boundary, even if removing the seat emitted no event of its own.
         int observedLossTurn = activeGameTurn;
@@ -211,6 +220,7 @@ public final class ForgeGameMetrics {
         if (activeSeat != null) {
             combined.add(turnLabel("Game ends on", activeGameTurn, activeSeat) + TurnSnapshot.capture(players));
         }
+        combined.add(arthurDiagnostics.summary());
         return combined;
     }
 

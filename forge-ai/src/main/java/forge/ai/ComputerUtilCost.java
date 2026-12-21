@@ -478,6 +478,35 @@ public class ComputerUtilCost {
         return true;
     }
 
+    private static boolean savesMoreCreatureValue(final Player ai, final Card source,
+                                                  final SpellAbility ability, final Combat combat) {
+        if (ability == null || ability.getApi() != ApiType.PumpAll || ability.isCurse()
+                || !Keyword.INDESTRUCTIBLE.toString().equals(ability.getParam("KW"))) {
+            return false;
+        }
+        if (ComputerUtilCombat.isDangerousToSacInCombat(ai, source, combat)) {
+            return false;
+        }
+
+        final List<GameObject> savedFromStack = ComputerUtil.predictThreatenedObjects(ai, ability, true);
+        final CardCollection affected = CardLists.getValidCards(ai.getCreaturesInPlay(),
+                ability.getParamOrDefault("ValidCards", ""), source.getController(), source, ability);
+        final List<String> keywords = List.of(Keyword.INDESTRUCTIBLE.toString());
+        int savedValue = 0;
+        for (final Card card : affected) {
+            if (card.equals(source) || card.hasKeyword(Keyword.INDESTRUCTIBLE)) {
+                continue;
+            }
+            if (savedFromStack.contains(card)
+                    || (combat != null && ai.getGame().getPhaseHandler().is(PhaseType.COMBAT_DECLARE_BLOCKERS)
+                    && ComputerUtilCombat.combatantWouldBeDestroyed(ai, card, combat)
+                    && ComputerUtilCard.shouldPumpCard(ai, ability, card, 0, 0, keywords))) {
+                savedValue += ComputerUtilCard.evaluateCreature(card);
+            }
+        }
+        return savedValue > ComputerUtilCard.evaluateCreature(source);
+    }
+
     /**
      * Check sacrifice cost.
      *
@@ -517,6 +546,9 @@ public class ComputerUtilCost {
                     if (source.isCreature()) {
                         // e.g. Sakura-Tribe Elder
                         final Combat combat = ai.getGame().getCombat();
+                        if (savesMoreCreatureValue(ai, source, sourceAbility, combat)) {
+                            continue;
+                        }
                         final boolean beforeNextTurn = ai.getGame().getPhaseHandler().is(PhaseType.END_OF_TURN) && ai.getGame().getPhaseHandler().isPlayerNextTurn(ai) && ComputerUtilCard.evaluateCreature(source) <= 150;
                         final boolean creatureInDanger = ComputerUtil.predictCreatureWillDieThisTurn(ai, source, sourceAbility, false)
                                 && !ComputerUtilCombat.willOpposingCreatureDieInCombat(ai, source, combat);

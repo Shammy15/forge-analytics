@@ -52,3 +52,9 @@ The Forge version string comes from the runtime build. For comparisons, retain t
 ```sh
 mvn -pl forge-analytics -am -Dtest=GameArgumentsTest,ForgeCommanderTest -Dsurefire.failIfNoSpecifiedTests=false test
 ```
+
+For local changes to Forge’s decision-making and their upgrade regressions, see the [AI patch ledger](../docs/Analytics/ai-patches.md).
+
+Arthur diagnostics in the game log count a temporary creature once if its pilot ever has priority, a supported blink in hand, a legal target, and payable costs before the return-to-hand ability resolves. The supported cards are Cloudshift, Ephemerate, Essence Flux, Parting Gust without the gift, Swift Spiral, and Restoration Angel. This measures available casts. Board effects or responses can still prevent a blink from resolving or returning the creature.
+
+The attack diagnostic looks for Arthur or a copy with his attack ability that could have triggered by adding Arthur, a partner, or both to the declared attack. It preserves the other declarations, checks Forge’s attack constraints, and skips new attackers with attack costs. It measures legality without rating the trade or the defending board.

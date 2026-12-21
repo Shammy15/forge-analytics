@@ -56,6 +56,11 @@ public class TriggerHandler {
         game = gameState;
     }
 
+    /** Snapshot of delayed triggers that have been registered and have not fired. */
+    public final List<Trigger> getPendingDelayedTriggers() {
+        return List.copyOf(delayedTriggers);
+    }
+
     public final void registerDelayedTrigger(final Trigger trig) {
         delayedTriggers.add(trig);
     }

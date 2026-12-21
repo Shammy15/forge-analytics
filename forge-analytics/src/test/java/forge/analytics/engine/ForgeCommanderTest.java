@@ -1,7 +1,13 @@
 package forge.analytics.engine;
 
 import forge.StaticData;
+import forge.ai.AiAbilityDecision;
+import forge.ai.ComputerUtilAbility;
+import forge.ai.ComputerUtilCost;
 import forge.ai.LobbyPlayerAi;
+import forge.ai.PlayerControllerAi;
+import forge.ai.ability.ChangeZoneAi;
+import forge.ai.ability.PumpAllAi;
 import forge.analytics.AnalyticsWorker;
 import forge.analytics.metrics.GameResult;
 import forge.deck.Deck;
@@ -14,6 +20,8 @@ import forge.game.GameType;
 import forge.game.Match;
 import forge.game.ability.AbilityKey;
 import forge.game.card.Card;
+import forge.game.card.CardCollection;
+import forge.game.combat.Combat;
 import forge.game.event.GameEventGameRestarted;
 import forge.game.event.GameEventGameStarted;
 import forge.game.event.GameEventSnapshotRestored;
@@ -22,6 +30,8 @@ import forge.game.event.GameEventTurnEnded;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.player.RegisteredPlayer;
+import forge.game.spellability.SpellAbility;
+import forge.game.trigger.TriggerType;
 import forge.game.zone.ZoneType;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
@@ -163,6 +173,99 @@ public class ForgeCommanderTest {
         assertNull(result.seats().get(0).cardsDrawn());
         assertEquals(result.seats().get(0).damageDealt(), Integer.valueOf(0));
         assertTrue(result.draw());
+    }
+
+    @Test
+    public void sacrificesSelflessSpiritToSaveArthurFromLethalCombatDamage() {
+        for (AiSearchMode mode : AiSearchMode.values()) {
+            Fixture fixture = new Fixture();
+            mode.configure(fixture.game);
+            assertEquals(fixture.game.getAIFlatMonteCarlo(), mode == AiSearchMode.FLAT_MONTE_CARLO);
+            Player defender = fixture.player(0);
+            Player attacker = fixture.player(3);
+            Card arthur = putCard(defender, "Arthur, Marigold Knight", ZoneType.Battlefield);
+            Card beza = putCard(defender, "Beza, the Bounding Spring", ZoneType.Battlefield);
+            Card spirit = putCard(defender, "Selfless Spirit", ZoneType.Battlefield);
+            spirit.setTapped(true);
+            Card scrapgorger = putCard(attacker, "Armored Scrapgorger", ZoneType.Battlefield);
+            scrapgorger.setBasePower(5);
+            scrapgorger.setBaseToughness(8);
+            fixture.game.getPhaseHandler().devModeSet(PhaseType.COMBAT_DECLARE_BLOCKERS, attacker, 25);
+            Combat combat = new Combat(attacker);
+            combat.addAttacker(scrapgorger, defender);
+            combat.addBlocker(scrapgorger, arthur);
+            combat.addBlocker(scrapgorger, beza);
+            fixture.game.getPhaseHandler().setCombat(combat);
+
+            SpellAbility candidate = ComputerUtilAbility.getSpellAbilities(new CardCollection(spirit), defender)
+                    .stream().filter(ability -> ability.getHostCard().equals(spirit)).findFirst().orElseThrow();
+            candidate.setActivatingPlayer(defender);
+            assertTrue(candidate.canPlay());
+            assertTrue(ComputerUtilCost.canPayCost(candidate, defender, false));
+            AiAbilityDecision score = new PumpAllAi().canPlayWithSubs(defender, candidate);
+            List<SpellAbility> selection = defender.getController().chooseSpellAbilityToPlay();
+            assertTrue(score.willingToPlay(), mode.option() + " rejected the sacrifice: " + score);
+            assertTrue(selection != null && selection.stream().anyMatch(ability -> ability.getHostCard().equals(spirit)),
+                    mode.option() + " did not choose Selfless Spirit");
+
+            scrapgorger.setBasePower(1);
+            assertFalse(ComputerUtilCost.checkSacrificeCost(defender, candidate.getPayCosts(), spirit, candidate),
+                    "Spirit should stay on the battlefield when neither blocker needs protection");
+        }
+    }
+
+    @Test
+    public void attacksWithArthurWhenSpiritAlreadyAttacksAndASecondDefenderIsOpen() {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        Player defended = fixture.player(1);
+        Player open = fixture.player(2);
+        Card arthur = putCard(pilot, "Arthur, Marigold Knight", ZoneType.Battlefield);
+        Card spirit = putCard(pilot, "Selfless Spirit", ZoneType.Battlefield);
+        putCard(pilot, "Beza, the Bounding Spring", ZoneType.Battlefield).setSickness(true);
+        spirit.setSickness(false);
+        putCard(defended, "The Foretold Soldier", ZoneType.Battlefield);
+        putCard(fixture.player(3), "The Foretold Soldier", ZoneType.Battlefield);
+        fixture.game.getPhaseHandler().devModeSet(PhaseType.COMBAT_DECLARE_ATTACKERS, pilot, 22);
+        Combat combat = new Combat(pilot);
+        fixture.game.getPhaseHandler().setCombat(combat);
+        combat.addAttacker(spirit, defended);
+
+        ((PlayerControllerAi) pilot.getController()).getAi().declareAttackers(pilot, combat);
+        assertTrue(combat.isAttacking(spirit));
+        assertEquals(combat.getDefenderByAttacker(arthur), open);
+    }
+
+    @Test
+    public void blinksGearhulkInResponseToArthursEndOfCombatReturn() {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        Card arthur = putCard(pilot, "Arthur, Marigold Knight", ZoneType.Battlefield);
+        Card gearhulk = putCard(pilot, "Combustible Gearhulk", ZoneType.Battlefield);
+        putCard(pilot, "Fblthp, the Lost", ZoneType.Battlefield);
+        Card cloudshift = putCard(pilot, "Cloudshift", ZoneType.Hand);
+        putCard(pilot, "Plains", ZoneType.Battlefield);
+        SpellAbility blink = cloudshift.getFirstSpellAbility().copy(pilot);
+        fixture.game.getPhaseHandler().devModeSet(PhaseType.COMBAT_DECLARE_ATTACKERS, pilot, 28);
+
+        arthur.addRemembered(gearhulk);
+        SpellAbility dig = arthur.getTriggers().stream().filter(trigger -> trigger.getMode() == TriggerType.Attacks)
+                .findFirst().orElseThrow().ensureAbility();
+        SpellAbility delayedReturn = dig.getSubAbility();
+        delayedReturn.setActivatingPlayer(pilot);
+        delayedReturn.resolve();
+        assertFalse(new ChangeZoneAi().canPlayWithSubs(pilot, blink).willingToPlay());
+
+        fixture.game.getPhaseHandler().devModeSet(PhaseType.COMBAT_END, pilot, false, 28);
+        fixture.game.getTriggerHandler().runTrigger(TriggerType.Phase, AbilityKey.mapFromPlayer(pilot), false);
+        fixture.game.getStack().addAllTriggeredAbilitiesToStack();
+        assertFalse(fixture.game.getStack().isEmpty());
+        assertTrue(new ChangeZoneAi().canPlayWithSubs(pilot, blink).willingToPlay());
+        assertEquals(blink.getTargets().getFirstTargetedCard(), gearhulk);
+        assertTrue(ComputerUtilCost.canPayCost(blink, pilot, false));
+        List<SpellAbility> chosen = pilot.getController().chooseSpellAbilityToPlay();
+        assertTrue(chosen != null && chosen.stream().anyMatch(ability ->
+                ability.getHostCard().equals(cloudshift) && gearhulk.equals(ability.getTargets().getFirstTargetedCard())));
     }
 
     private static Card putCard(Player player, String name, ZoneType zone) {

@@ -21,6 +21,7 @@ import com.google.common.collect.Lists;
 import com.google.common.collect.Sets;
 
 import forge.ai.AiCardMemory.MemorySet;
+import forge.ai.ability.ArthurBlinkAi;
 import forge.ai.ability.ChangeZoneAi;
 import forge.ai.ability.CountersRemoveAi;
 import forge.ai.ability.LearnAi;
@@ -1961,6 +1962,7 @@ public class AiController {
             final Map<Card, GameEntity> committed = commitAttackers(attacker, combat);
             refineAttackWithFlatMonteCarlo(attacker, combat);
             restoreCommittedAttackers(combat, committed);
+            ArthurAttackAi.consider(attacker, combat);
         } catch (AITimeoutTracker.Expired e) {
             // out of time: attack with what was decided so far; the validity check below repairs an illegal declaration
         } finally {
@@ -2491,6 +2493,18 @@ public class AiController {
             top = game.getStack().peekAbility();
         }
         final boolean topOwnedByAI = top != null && top.getActivatingPlayer().equals(player);
+
+        if (topOwnedByAI && top.isTrigger() && ArthurBlinkAi.isArthurReturn(top.getTrigger())) {
+            for (SpellAbility candidate : ComputerUtilAbility.getSpellAbilities(cards, player)) {
+                if (ArthurBlinkAi.isReturnBlink(candidate) && !isFailedCast(candidate)) {
+                    candidate.setActivatingPlayer(player);
+                    if (canPlayAndPayFor(candidate) == AiPlayDecision.WillPlay
+                            && ArthurBlinkAi.targetsReturningCreature(candidate, top.getTrigger())) {
+                        return candidate;
+                    }
+                }
+            }
+        }
 
         if (topOwnedByAI && flatMonteCarloActive()) {
             // Stiflenought: the AI's own "sacrifice it unless" trigger is answered with Stifle, which nothing else would do
