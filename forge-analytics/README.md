@@ -2,6 +2,10 @@
 
 The CLI runs one headless four-AI Commander game and writes a versioned JSON result for the whole table. Give it the deck you want to study with `--target-deck` and the three opposing decks with `--opponent-deck`. All four seats use Forge's AI. See [ADR 003](../docs/Analytics/adr-003-single-game-analytics) for the implementation boundary and [ADR 002](../docs/Analytics/adr-002-batch-runner-poc) for the planned batch runner.
 
+## Run from Forge desktop
+
+Open the Forge menu and choose **Commander Analytics**. Browse for the target deck in seat 1 and an opponent deck in each of the three remaining seats. Choose an AI profile per seat, choose an **AI search** mode, enter a seed or use the one supplied, then select **Run one game** and choose a new JSON output file. Forge remains usable during the game. When it finishes, select **View result** to compare seat stats and read the chronological game log. Use **Load JSON** to open any saved analytics result. Version 1 files have the stats only. Version 2 and later files include a game log. Version 3 records the chosen AI search mode. New runs include snapshots at each turn boundary and when the game ends. These show each seat’s battlefield, full hand, floating mana, and potential battlefield mana sources. Start-of-turn snapshots are taken before untap. Potential sources show their abilities and may still require activation costs or meet other restrictions.
+
 ## Build and run
 
 Run the example from the repository root with a Java 17 or newer JDK and Maven. Arthur Marigold Knight is the target against Eshki, Green Goblin, and Teval.
@@ -23,6 +27,8 @@ java -Duser.home="$profile_home" \
 On macOS, `lineup` points to Forge's default saved Commander deck folder. Adjust it if your decks are stored elsewhere. The example uses the checkout's matching `forge-gui` resources and an isolated profile on macOS and Linux. On Windows, Forge resolves its profile through `APPDATA` and `LOCALAPPDATA`. Use the jar name for your build version. The output path needs an existing parent directory and a new filename. The 120-second game limit exits with code 124 on timeout. Successful completion writes one JSON document.
 
 The target defaults to seat 1. Use `--target-seat` to place it in a different seat. The opponents fill the remaining seats in command-line order. Use `--target-profile Reckless` to change the target's AI, and repeat `--opponent-profile` three times to change opponent profiles in their supplied order. Every seat defaults to `Default`. Unknown profiles and decks that fail Forge's Commander conformance checks are rejected before the game starts.
+
+Use `--ai-search heuristic` to retain the original analytics behavior. Use `--ai-search flat-monte-carlo` to enable Forge’s desktop search configuration, subject to each seat’s profile and the search eligibility for each decision. The mode applies to the whole game. Search uses time budgets and can take longer than heuristic play. To inspect decisions from the CLI, pass `-Dflatmc.veto=true` to Java before `-jar` and capture stderr.
 
 ## Supply your own decks
 

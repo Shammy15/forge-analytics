@@ -3,6 +3,8 @@ package forge.analytics.engine;
 import com.google.common.eventbus.Subscribe;
 import forge.analytics.metrics.GameResult;
 import forge.game.Game;
+import forge.game.GameLogEntry;
+import forge.game.GameLogEntryType;
 import forge.game.GameOutcome;
 import forge.game.event.GameEvent;
 import forge.game.event.GameEventGameRestarted;
@@ -31,6 +33,8 @@ public final class ForgeGameMetrics {
     private final Game game;
     private final Map<Integer, Seat> seats = new LinkedHashMap<>();
     private final Set<String> incompleteReasons = new LinkedHashSet<>();
+    private final List<TurnLogEntry> turnLog = new ArrayList<>();
+    private final List<Player> players;
     private Seat activeSeat;
     private int activeGameTurn;
     private Integer startingSeat;
@@ -39,7 +43,8 @@ public final class ForgeGameMetrics {
 
     ForgeGameMetrics(Game game, List<ForgeCommander.SeatMetadata> metadata) {
         this.game = game;
-        for (Player player : game.getRegisteredPlayers()) {
+        players = List.copyOf(game.getRegisteredPlayers());
+        for (Player player : players) {
             int index = seats.size();
             seats.put(player.getId(), new Seat(index + 1, player, metadata.get(index)));
         }
@@ -67,6 +72,12 @@ public final class ForgeGameMetrics {
         } else if (event instanceof GameEventSnapshotRestored) {
             incompleteReasons.add("snapshot_restored");
         }
+        if (event instanceof GameEventGameRestarted || event instanceof GameEventSnapshotRestored) {
+            int size = game.getGameLog().size();
+            turnLog.removeIf(entry -> entry.logPosition() >= size);
+            // The restored timeline need not continue the previously observed turn.
+            cleanupEventSeen = false;
+        }
         if (event instanceof GameEventGameStarted started && startingSeat == null) {
             startingSeat = seat(started.firstTurn()).number;
         }
@@ -74,8 +85,21 @@ public final class ForgeGameMetrics {
             if (activeSeat != null && incompleteReasons.isEmpty()) {
                 completeTurn();
             }
+            String snapshot = TurnSnapshot.capture(players);
+            List<GameLogEntry> entries = game.getGameLog().getAllEntries();
+            int position = entries.size();
+            if (activeSeat != null && cleanupEventSeen) {
+                // The normal log writes the new turn header before this subscriber runs.
+                int endPosition = position;
+                if (!entries.isEmpty() && entries.get(position - 1).type() == GameLogEntryType.TURN) {
+                    endPosition--;
+                }
+                turnLog.add(new TurnLogEntry(endPosition, turnLabel("End", activeGameTurn, activeSeat) + snapshot));
+            }
             cleanupEventSeen = false;
             activeSeat = seat(began.turnOwner());
+            turnLog.add(new TurnLogEntry(position, turnLabel("Start", began.turnNumber(), activeSeat)
+                    + " • before turn actions" + snapshot));
             activeGameTurn = began.turnNumber();
         } else if (event instanceof GameEventTurnEnded) {
             cleanupEventSeen = true;
@@ -128,7 +152,7 @@ public final class ForgeGameMetrics {
         activeSeat.playedLandThisTurn = false;
     }
 
-    GameResult result(long seed, int focusSeat, String version, Path assets, long elapsedMillis) {
+    GameResult result(long seed, int focusSeat, String version, Path assets, long elapsedMillis, AiSearchMode searchMode) {
         if (eventFailure != null) {
             throw new IllegalStateException("A game event could not be collected", eventFailure);
         }
@@ -165,10 +189,36 @@ public final class ForgeGameMetrics {
                     reliable ? seat.ownTurnsWithoutLandPlay : null,
                     reliable ? seat.ownTurnsEndingWithEmptyHand : null));
         }
-        return new GameResult(1, seed, focusSeat, version, System.getProperty("java.version"), assets.toString(),
+        List<String> gameLog = gameLog();
+        return new GameResult(GameResult.CURRENT_SCHEMA_VERSION, seed, focusSeat, version, System.getProperty("java.version"), assets.toString(),
                 startingSeat, outcome.getWinCondition().name(), outcome.isDraw(), winner, outcome.getLastTurnNumber(),
-                elapsedMillis, reasons, results);
+                elapsedMillis, reasons, results, gameLog, searchMode.option());
     }
+
+    private List<String> gameLog() {
+        List<GameLogEntry> entries = game.getGameLog().getAllEntries();
+        List<String> combined = new ArrayList<>(entries.size() + turnLog.size() + 1);
+        int index = 0;
+        for (TurnLogEntry snapshot : turnLog) {
+            while (index < snapshot.logPosition() && index < entries.size()) {
+                combined.add(entries.get(index++).toString());
+            }
+            combined.add(snapshot.text());
+        }
+        while (index < entries.size()) {
+            combined.add(entries.get(index++).toString());
+        }
+        if (activeSeat != null) {
+            combined.add(turnLabel("Game ends on", activeGameTurn, activeSeat) + TurnSnapshot.capture(players));
+        }
+        return combined;
+    }
+
+    private static String turnLabel(String boundary, int turn, Seat seat) {
+        return boundary + " turn " + turn + " • Seat " + seat.number + " (" + seat.metadata.deck().name() + ")";
+    }
+
+    private record TurnLogEntry(int logPosition, String text) {}
 
     private static final class Seat {
         final int number;

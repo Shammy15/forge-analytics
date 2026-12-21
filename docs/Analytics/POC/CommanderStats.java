@@ -26,7 +26,7 @@ import forge.game.zone.ZoneView;
 import forge.gui.GuiBase;
 import forge.model.FModel;
 import forge.util.MyRandom;
-import forge.view.TimeLimitedCodeBlock;
+import forge.util.TimeLimitedCodeBlock;
 
 import java.io.File;
 import java.io.IOException;

@@ -2,6 +2,7 @@ package forge.analytics.engine;
 
 import forge.StaticData;
 import forge.ai.LobbyPlayerAi;
+import forge.analytics.AnalyticsWorker;
 import forge.analytics.metrics.GameResult;
 import forge.deck.Deck;
 import forge.game.Game;
@@ -44,7 +45,7 @@ public class ForgeCommanderTest {
     public void initializeForge() {
         System.setProperty("java.awt.headless", "true");
         assets = Path.of(System.getProperty("forge.analytics.testAssets")).toAbsolutePath().normalize();
-        new ForgeCommander(assets);
+        AnalyticsWorker.initializeForge(assets);
     }
 
     @Test
@@ -211,7 +212,7 @@ public class ForgeCommanderTest {
         }
 
         GameResult result() {
-            return metrics.result(123, 1, "test", assets, 0);
+            return metrics.result(123, 1, "test", assets, 0, AiSearchMode.HEURISTIC);
         }
     }
 }
