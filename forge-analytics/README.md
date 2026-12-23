@@ -55,6 +55,8 @@ mvn -pl forge-analytics -am -Dtest=GameArgumentsTest,ForgeCommanderTest -Dsurefi
 
 For local changes to Forge’s decision-making and their upgrade regressions, see the [AI patch ledger](../docs/Analytics/ai-patches.md).
 
-Arthur diagnostics in the game log count a temporary creature once if its pilot ever has priority, a supported blink in hand, a legal target, and payable costs before the return-to-hand ability resolves. The supported cards are Cloudshift, Ephemerate, Essence Flux, Parting Gust without the gift, Swift Spiral, and Restoration Angel. This measures available casts. Board effects or responses can still prevent a blink from resolving or returning the creature.
+The focused suite includes fixed-board regressions for Arthur's group attack and end-of-combat blink. See the [AI patch ledger](../docs/Analytics/ai-patches.md) for the original replay scenarios.
 
-The attack diagnostic looks for Arthur or a copy with his attack ability that could have triggered by adding Arthur, a partner, or both to the declared attack. It preserves the other declarations, checks Forge’s attack constraints, and skips new attackers with attack costs. It measures legality without rating the trade or the defending board.
+### Modal commander face preference
+
+Set `MODAL_COMMANDER_FACE_PREFERENCE=front` or `MODAL_COMMANDER_FACE_PREFERENCE=back` in a custom `forge-gui/res/ai/*.ai` profile and select that profile for the seat. The default, `none`, uses normal AI selection. Forge prioritizes the specified spell face from the command zone and waits for it when it is unaffordable. During that wait, the AI can play lands, ramp, and make other plays. The setting applies on recasts. A setting that points to a land face leaves normal play in effect.
