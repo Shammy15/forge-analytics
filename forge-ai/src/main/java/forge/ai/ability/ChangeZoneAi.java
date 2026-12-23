@@ -1348,6 +1348,11 @@ public class ChangeZoneAi extends SpellAbilityAi {
                 }
                 // blink logic: get my own permanents back or blink permanents with ETB effects
                 if (blink) {
+                    Card temporary = TemporaryCreatureBlinkAi.choose(ai, sa, list);
+                    if (temporary != null && sa.canAddMoreTarget()) {
+                        sa.getTargets().add(temporary);
+                        return true;
+                    }
                     CardCollection blinkTargets = CardLists.filter(list, c -> !c.isToken() && c.getOwner().equals(ai) && (c.getController().isOpponentOf(ai) || hasEnabledEtbTrigger(ai, c)));
                     if (!blinkTargets.isEmpty()) {
                         CardCollection opponentBlinkTargets = CardLists.filterControlledBy(blinkTargets, ai.getOpponents());
