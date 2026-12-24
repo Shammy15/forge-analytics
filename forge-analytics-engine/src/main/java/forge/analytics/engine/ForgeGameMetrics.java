@@ -35,6 +35,7 @@ public final class ForgeGameMetrics {
     private final Set<String> incompleteReasons = new LinkedHashSet<>();
     private final List<TurnLogEntry> turnLog = new ArrayList<>();
     private final List<Player> players;
+    private final TurnActivityCollector activity;
     private Seat activeSeat;
     private int activeGameTurn;
     private Integer startingSeat;
@@ -44,6 +45,7 @@ public final class ForgeGameMetrics {
     ForgeGameMetrics(Game game, List<ForgeCommander.SeatMetadata> metadata) {
         this.game = game;
         players = List.copyOf(game.getRegisteredPlayers());
+        activity = new TurnActivityCollector(game, players);
         for (Player player : players) {
             int index = seats.size();
             seats.put(player.getId(), new Seat(index + 1, player, metadata.get(index)));
@@ -64,6 +66,7 @@ public final class ForgeGameMetrics {
     }
 
     private void collect(GameEvent event) {
+        activity.observe(event);
         // Forge publishes TurnBegan before the new turn's actions. A loss first visible there
         // happened before that boundary, even if removing the seat emitted no event of its own.
         int observedLossTurn = activeGameTurn;
@@ -192,7 +195,8 @@ public final class ForgeGameMetrics {
         List<String> gameLog = gameLog();
         return new GameResult(GameResult.CURRENT_SCHEMA_VERSION, seed, focusSeat, version, System.getProperty("java.version"), assets.toString(),
                 startingSeat, outcome.getWinCondition().name(), outcome.isDraw(), winner, outcome.getLastTurnNumber(),
-                elapsedMillis, reasons, results, gameLog, searchMode.option());
+                elapsedMillis, reasons, results, gameLog, searchMode.option(), reliable ? activity.result(cleanupEventSeen) : List.of(),
+                reliable ? activity.casts() : List.of(), reliable ? activity.entries() : List.of());
     }
 
     private List<String> gameLog() {

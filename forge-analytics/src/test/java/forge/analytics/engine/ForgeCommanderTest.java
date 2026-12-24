@@ -112,6 +112,40 @@ public class ForgeCommanderTest {
         assertTrue(result.draw());
         assertNull(result.winningSeat());
         assertNull(seat.lossGameTurn());
+        assertEquals(result.turnActivity().size(), 2);
+        GameResult.TurnActivity firstTurn = result.turnActivity().get(0);
+        assertTrue(firstTurn.completed());
+        assertEquals(firstTurn.seats().get(0).cardsDrawn(), Integer.valueOf(1));
+        assertEquals(firstTurn.seats().get(0).landsPlayed(), 1);
+        assertEquals(firstTurn.seats().get(1).nonlandEntries(), 1);
+        assertEquals(result.turnActivity().get(1).seats().get(0).cardsDrawn(), Integer.valueOf(1));
+        assertFalse(result.turnActivity().get(1).completed());
+    }
+
+    @Test
+    public void recordsSpellPaymentAndOpponentTargetedResolution() {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        Player opponent = fixture.player(1);
+        putCard(pilot, "Island", ZoneType.Battlefield);
+        Card pongify = putCard(pilot, "Pongify", ZoneType.Hand);
+        Card bear = putCard(opponent, "Grizzly Bears", ZoneType.Battlefield);
+        fixture.beginTurn(0, 3);
+
+        SpellAbility cast = pongify.getFirstSpellAbility().copy(pilot);
+        cast.getTargets().add(bear);
+        assertTrue(forge.ai.ComputerUtil.playStack(cast, pilot, fixture.game));
+        fixture.game.getStack().resolveStack();
+        GameResult result = fixture.drawGame();
+        GameResult.TurnActivity activity = result.turnActivity().get(0);
+        assertEquals(activity.seats().get(0).spellsCast(), 1);
+        assertEquals(activity.seats().get(0).opposingObjectResolutions(), 1);
+        assertEquals(activity.seats().get(1).nonlandExits(), 1);
+        assertEquals(activity.seats().get(1).tokenEntries(), 1);
+        GameResult.Cast recorded = result.casts().get(0);
+        assertEquals(recorded.card(), "Pongify");
+        assertEquals(recorded.origin(), "Hand");
+        assertEquals(recorded.manaSpent(), 1);
     }
 
     @Test
@@ -162,6 +196,7 @@ public class ForgeCommanderTest {
         assertEquals(result.incompleteMetricsReasons(), List.of("game_restarted", "snapshot_restored"));
         assertNull(result.seats().get(0).cardsDrawn());
         assertNull(result.seats().get(0).damageDealt());
+        assertTrue(result.turnActivity().isEmpty());
         assertTrue(result.draw());
         assertEquals(result.startingSeat(), Integer.valueOf(1));
     }
