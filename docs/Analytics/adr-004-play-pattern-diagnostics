@@ -1,0 +1,37 @@
+# ADR 004 — Evaluate play patterns before changing AI priorities
+
+**Status** Proposed
+
+## Context
+
+Commander decks with the same commander can have different plans. A legal action can be sensible in one build and lose the key sequence in another. The Green Goblin mirror sweep showed both routes into the commander and demonstrated same-turn discard and recast, but those totals did not explain which choices were available when the AI spent mana. Arthur’s fixed-board replays gave stronger evidence for individual decisions than aggregate win rates.
+
+The two Green Goblin questions to distinguish are whether the AI can execute the line and whether it chooses the line when it fits this pilot’s plan. A typical plan is to make the first two land drops, deploy a cheap mana rock or a discard outlet, and cast Green Goblin when it can use the graveyard. An opening of five or fewer without a rock and a commander recast with tax are examples where Norman can be preferable.
+
+## Proposed direction
+
+Make play-pattern review a separate concern from rules execution and AI tuning. Capture enough state at the decision to show what Forge chose, which alternatives were legal and affordable, and which facts remain unverified. Turn snapshots and a cast log are useful context, but a resource paid before a later cast can hide the earlier alternative.
+
+Start with a few explicit checks for Arthur and Green Goblin. Evaluate whether reusable conditions and player-supplied deck preferences can express other plans before committing to a rule format or expanding commander-specific logic. The reader should make verified discrepancies discoverable without requiring players to read raw logs or use an LLM. A future tool may help draft conditions, but any condition used in a report should be inspectable and testable against Forge state.
+
+## Initial implementation
+
+Shared AI behavior and pilot preferences have separate entry points. Group attack refinement and delayed blink handling have separate hooks that apply to every pilot. Both recognize supported trigger structures. The graveyard affordability preview lives in the shared mana evaluator and respects applicable cost reductions for any deck.
+
+`CommanderPlayPolicy` is for opt-in preferences. The first setting, `MODAL_COMMANDER_FACE_PREFERENCE`, can prefer either spell face of a modal double-faced commander. The preferred face must pass Forge’s legality and payment checks. The preference applies to ordinary play and the full simulation picker’s top-level choice. If the chosen spell face is unavailable, the pilot can make other plays while waiting. A payable preferred face takes priority over the early Treasure and other mana-token sequence. The earlier Green Goblin-specific mulligan, recast, and outlet sequences are excluded from the generic preference.
+
+This is a code boundary for local experiments. Whether more detailed preferences should eventually be selected by deck list, profile, or user configuration remains open.
+
+Arthur’s corrected attack and blink behavior is verified by fixed-board regressions. Live game logs contain the normal Forge events and snapshots.
+
+## Questions to resolve
+
+- Which conditions are useful across decks, and which belong to individual deck plans or player preferences?
+- When should a discrepancy lead to a general AI fix, a narrow mechanic adjustment, or an opt-in strategy setting?
+- How should we capture affordable alternatives without changing game state, perturbing seeded runs, or making simulation prohibitively expensive?
+- How should the reader distinguish a missed opportunity from a reasonable deviation caused by combat risk, opponent interaction, or a different opening?
+- How should patches and evaluations be carried across upstream Forge updates?
+
+## Validation
+
+Keep a fixed-board regression for each changed decision and a negative case when the preference should give way. Re-run saved seeds across representative decks for broader effects. Report changes in the observed decisions alongside runtime, profile, search configuration, and known coverage limits. Record each local behavior patch and its reproduction in the [AI patch ledger](ai-patches.md). Use the [upgrade workflow](upstream-upgrades.md) to check which patches still apply after an upstream change.

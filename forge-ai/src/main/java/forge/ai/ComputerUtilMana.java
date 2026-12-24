@@ -1007,8 +1007,12 @@ public class ComputerUtilMana {
                     saList = requiredSourcesFirst(saList, cost, sa);
                 }
             }
-            // Manabarbs and its kin: this is the final ordering, after mana preferences and multi-mana requirements
+            // Manabarbs and its kin: conserve life by default after mana preferences and multi-mana requirements.
             saList = painfulSourcesLast(saList, ai, painSources);
+            // Changing the last shard's source leaves no later shards that need its mana.
+            if (!test && ordinaryOrder && ai.isAI() && cost.getConvertedManaCost() == 1) {
+                saList = LifeLossPayoffAi.orderPaymentSources(ai, sa, saList);
+            }
 
             SpellAbility saPayment = saList.isEmpty() ? null : chooseManaAbility(cost, sa, ai, toPay, saList, checkPlayable || !test, paymentList);
 
@@ -2032,12 +2036,24 @@ public class ComputerUtilMana {
      */
     public static ManaCostBeingPaid calculateManaCost(final Cost cost, final SpellAbility sa, final Player payer, final boolean test, final int extraMana, final boolean effect) {
         Card host = sa.getHostCard();
-        Zone castFromBackup = null;
-        if (test && sa.isSpell() && !host.isInZone(ZoneType.Stack)) {
-            castFromBackup = host.getCastFrom();
-            host.setCastFrom(host.getLastKnownZone());
+        if (!test || !sa.isSpell() || host.isInZone(ZoneType.Stack)) {
+            return calculateManaCostWithCastContext(cost, sa, payer, test, extraMana, effect);
         }
+        Zone previousOrigin = host.getCastFrom();
+        SpellAbility previousCast = host.getCastSA();
+        try {
+            host.setCastFrom(host.getLastKnownZone());
+            host.setCastSA(sa);
+            return calculateManaCostWithCastContext(cost, sa, payer, true, extraMana, effect);
+        } finally {
+            host.setCastSA(previousCast);
+            host.setCastFrom(previousOrigin);
+        }
+    }
 
+    private static ManaCostBeingPaid calculateManaCostWithCastContext(final Cost cost, final SpellAbility sa,
+            final Player payer, final boolean test, final int extraMana, final boolean effect) {
+        Card host = sa.getHostCard();
         Cost payCosts;
         if (test) {
             payCosts = CostAdjustment.adjust(cost, sa, effect);
@@ -2101,10 +2117,6 @@ public class ComputerUtilMana {
                     break;
                 }
             }
-        }
-
-        if (test && sa.isSpell() && !host.isInZone(ZoneType.Stack)) {
-            host.setCastFrom(castFromBackup);
         }
 
         return manaCost;
@@ -2296,6 +2308,10 @@ public class ComputerUtilMana {
      */
     private static int tapDamage(final Player ai, final SpellAbility ma, final List<TapDamageSource> sources) {
         return tapDamage(ai, ma.getHostCard(), sources) + ownTapDamage(ai, ma);
+    }
+
+    static int lifeLostForStandaloneMana(final Player ai, final SpellAbility ability) {
+        return getLifeCost(ability) + tapDamage(ai, ability, tapDamageSources(ai));
     }
 
     /** The damage to the controller that the mana ability itself deals: its own sub-abilities and the Taps triggers of its host. */

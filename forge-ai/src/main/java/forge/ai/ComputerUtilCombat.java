@@ -17,6 +17,9 @@
  */
 package forge.ai;
 
+import forge.game.card.CardLists;
+import forge.game.card.CardCollection;
+import forge.game.GameObject;
 import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
@@ -73,6 +76,35 @@ public class ComputerUtilCombat {
      *            a {@link forge.game.card.Card} object.
      * @return a boolean.
      */
+    static boolean protectionOutweighsSacrifice(final Player ai, final Card source,
+                                                  final SpellAbility ability, final Combat combat) {
+        if (ability == null || ability.getApi() != ApiType.PumpAll || ability.isCurse()
+                || !Keyword.INDESTRUCTIBLE.toString().equals(ability.getParam("KW"))) {
+            return false;
+        }
+        if (isDangerousToSacInCombat(ai, source, combat)) {
+            return false;
+        }
+
+        final List<GameObject> savedFromStack = ComputerUtil.predictThreatenedObjects(ai, ability, true);
+        final CardCollection affected = CardLists.getValidCards(ai.getCreaturesInPlay(),
+                ability.getParamOrDefault("ValidCards", ""), source.getController(), source, ability);
+        final List<String> keywords = List.of(Keyword.INDESTRUCTIBLE.toString());
+        int savedValue = 0;
+        for (final Card card : affected) {
+            if (card.equals(source) || card.hasKeyword(Keyword.INDESTRUCTIBLE)) {
+                continue;
+            }
+            if (savedFromStack.contains(card)
+                    || (combat != null && ai.getGame().getPhaseHandler().is(PhaseType.COMBAT_DECLARE_BLOCKERS)
+                    && combatantWouldBeDestroyed(ai, card, combat)
+                    && ComputerUtilCard.shouldPumpCard(ai, ability, card, 0, 0, keywords))) {
+                savedValue += ComputerUtilCard.evaluateCreature(card);
+            }
+        }
+        return savedValue > ComputerUtilCard.evaluateCreature(source);
+    }
+
     public static boolean canAttackNextTurn(final Card attacker) {
         final Iterable<GameEntity> defenders = CombatUtil.getAllPossibleDefenders(attacker.getController());
         return IterableUtil.any(defenders, input -> canAttackNextTurn(attacker, input));

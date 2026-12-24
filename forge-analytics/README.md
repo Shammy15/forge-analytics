@@ -52,3 +52,11 @@ The Forge version string comes from the runtime build. For comparisons, retain t
 ```sh
 mvn -pl forge-analytics -am -Dtest=GameArgumentsTest,ForgeCommanderTest -Dsurefire.failIfNoSpecifiedTests=false test
 ```
+
+For local changes to Forge’s decision-making and their upgrade regressions, see the [AI patch ledger](../docs/Analytics/ai-patches.md).
+
+The focused suite includes fixed-board regressions for Arthur's group attack and end-of-combat blink. See the [AI patch ledger](../docs/Analytics/ai-patches.md) for the original replay scenarios.
+
+### Modal commander face preference
+
+Set `MODAL_COMMANDER_FACE_PREFERENCE=front` or `MODAL_COMMANDER_FACE_PREFERENCE=back` in a custom `forge-gui/res/ai/*.ai` profile and select that profile for the seat. The default, `none`, uses normal AI selection. Forge prioritizes the specified spell face from the command zone and waits for it when it is unaffordable. During that wait, the AI can play lands, ramp, and make other plays. The setting applies on recasts. A setting that points to a land face leaves normal play in effect.

@@ -155,7 +155,7 @@ public class AiCostDecision extends CostDecisionMakerBase {
         }
         final AiController aic = ((PlayerControllerAi)player.getController()).getAi();
 
-        CardCollection result = aic.getCardsToDiscard(c, type.split(";"), ability, discarded);
+        CardCollection result = aic.getCardsToDiscard(c, type.split(";"), ability, discarded, isEffect());
         if (result != null) {
             discarded.addAll(result);
         }

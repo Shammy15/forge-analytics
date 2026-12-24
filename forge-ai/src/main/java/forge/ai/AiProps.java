@@ -29,6 +29,8 @@ public enum AiProps {
     DEFAULT_MAX_PLANAR_DIE_ROLLS_PER_TURN ("1"),
     DEFAULT_MIN_TURN_TO_ROLL_PLANAR_DIE ("3"),
     DEFAULT_PLANAR_DIE_ROLL_CHANCE ("50"),
+    // Optional preferred spell face for modal commanders.
+    MODAL_COMMANDER_FACE_PREFERENCE ("none"),
     MULLIGAN_THRESHOLD ("5"),
     PLANAR_DIE_ROLL_HESITATION_CHANCE ("10"),
     HOLD_LAND_DROP_FOR_MAIN2_IF_UNUSED ("0"),

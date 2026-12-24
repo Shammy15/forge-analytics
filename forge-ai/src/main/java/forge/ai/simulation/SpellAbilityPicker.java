@@ -108,6 +108,10 @@ public class SpellAbilityPicker {
     }
 
     public SpellAbility chooseSpellAbilityToPlay(SimulationController controller) {
+        return chooseSpellAbilityToPlay(controller, candidate -> true);
+    }
+
+    public SpellAbility chooseSpellAbilityToPlay(SimulationController controller, java.util.function.Predicate<SpellAbility> eligible) {
         //printOutput = controller == null;
 
         // Pass if top of stack is owned by me.
@@ -116,7 +120,8 @@ public class SpellAbilityPicker {
         }
 
         Score origGameScore = new GameStateEvaluator().getScoreForGameState(game, player);
-        List<SpellAbility> candidateSAs = getCandidateSpellsAndAbilities();
+        List<SpellAbility> candidateSAs = new ArrayList<>(getCandidateSpellsAndAbilities());
+        candidateSAs.removeIf(eligible.negate());
         if (controller != null) {
             // This is a recursion during a higher-level simulation. Just return the head of the best
             // sequence directly, no need to create a Plan object.

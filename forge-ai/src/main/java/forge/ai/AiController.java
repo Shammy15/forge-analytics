@@ -1393,45 +1393,66 @@ public class AiController {
         return getCardsToDiscard(numDiscard, uTypes, sa, CardCollection.EMPTY);
     }
     public CardCollection getCardsToDiscard(final int numDiscard, final String[] uTypes, final SpellAbility sa, final CardCollectionView exclude) {
+        return getCardsToDiscard(numDiscard, uTypes, sa, exclude, false);
+    }
+
+    CardCollection getCardsToDiscard(final int numDiscard, final String[] uTypes, final SpellAbility sa,
+                                     final CardCollectionView exclude, final boolean effect) {
         boolean noFiltering = sa != null && "DiscardCMCX".equals(sa.getParam("AILogic")); // list AI logic for which filtering is taken care of elsewhere
         CardCollection hand = new CardCollection(player.getCardsIn(ZoneType.Hand));
         hand.removeAll(exclude);
         if (uTypes != null && sa != null && !noFiltering) {
             hand = CardLists.getValidCards(hand, uTypes, sa.getActivatingPlayer(), sa.getHostCard(), sa);
         }
-        return getCardsToDiscard(numDiscard, numDiscard, hand, sa);
+        return getCardsToDiscard(numDiscard, numDiscard, hand, sa, effect, false);
     }
 
     public CardCollection getCardsToDiscard(final int min, final int max, final CardCollection validCards, final SpellAbility sa) {
+        return getCardsToDiscard(min, max, validCards, sa, true, false);
+    }
+
+    private CardCollection recoverablePayment(CardCollection choices, SpellAbility sa, boolean effect) {
+        Card recoverable = DiscardCastAi.chooseDiscard(player, choices, sa, effect);
+        return recoverable == null ? null : new CardCollection(recoverable);
+    }
+
+    private CardCollection getCardsToDiscard(final int min, final int max, final CardCollection validCards,
+                                            final SpellAbility sa, final boolean effect, boolean onlyRecoverable) {
         if (validCards.size() > min) {
             // the High Tide loop keeps its Stroke of Genius, High Tide, untap spells and counterspells
             final CardCollection tideSafe = LoopRunner.withoutTideKeys(player, validCards);
             if (tideSafe.size() >= min && tideSafe.size() < validCards.size()) {
-                return chooseCardsToDiscard(min, max, tideSafe, sa);
+                return chooseCardsToDiscard(min, max, tideSafe, sa, effect, onlyRecoverable);
             }
             final CardCollection alurenSafe = AlurenPlan.withoutKeys(player, validCards);
             if (alurenSafe.size() >= min && alurenSafe.size() < validCards.size()) {
-                return chooseCardsToDiscard(min, max, alurenSafe, sa); // the pieces of the Aluren kill are kept
+                return chooseCardsToDiscard(min, max, alurenSafe, sa, effect, onlyRecoverable); // the pieces of the Aluren kill are kept
             }
             final ComboPlan combos = deckPlan(player).combos;
             // a deck that wants creatures in the graveyard throws away the right ones
             final CardCollection forCombo = combos.preferredDiscards(player, validCards, min);
             if (forCombo != null) {
-                return forCombo;
+                return onlyRecoverable ? recoverablePayment(forCombo, sa, effect) : forCombo;
             }
             // and no deck throws away its win card while something else will do
             final CardCollection safe = deckPlan(player).commander.withoutProtected(player,
                     combos.withoutProtected(validCards));
             if (safe.size() >= min && safe.size() < validCards.size()) {
-                return chooseCardsToDiscard(min, max, safe, sa);
+                return chooseCardsToDiscard(min, max, safe, sa, effect, onlyRecoverable);
             }
         }
-        return chooseCardsToDiscard(min, max, validCards, sa);
+        return chooseCardsToDiscard(min, max, validCards, sa, effect, onlyRecoverable);
     }
 
-    private CardCollection chooseCardsToDiscard(int min, final int max, final CardCollection validCards, final SpellAbility sa) {
+    private CardCollection chooseCardsToDiscard(int min, final int max, final CardCollection validCards, final SpellAbility sa, boolean effect, boolean onlyRecoverable) {
         if (validCards.size() <= min) {
-            return validCards; //return all valid cards since they will be discarded without filtering needed
+            return onlyRecoverable ? recoverablePayment(validCards, sa, effect) : validCards;
+        }
+        if (min == 1 && max == 1) {
+            CardCollection recoverable = recoverablePayment(validCards, sa, effect);
+            if (recoverable != null || onlyRecoverable) {
+                return recoverable;
+            }
         }
 
         Card sourceCard = null;
@@ -1959,6 +1980,7 @@ public class AiController {
             aiAtk.reinforceWithBanding(combat);
             // a creature for this attack commited
             final Map<Card, GameEntity> committed = commitAttackers(attacker, combat);
+            GroupAttackAi.consider(attacker, combat);
             refineAttackWithFlatMonteCarlo(attacker, combat);
             restoreCommittedAttackers(combat, committed);
         } catch (AITimeoutTracker.Expired e) {
@@ -2133,8 +2155,15 @@ public class AiController {
             return null; // nothing to do before the first main phase
         }
 
+        CommanderPlayPolicy commanderPolicy = CommanderPlayPolicy.forPlayer(player);
+        SpellAbility preferredCommander = commanderPolicy == CommanderPlayPolicy.DEFAULT || player.getCommanders().isEmpty()
+                ? null : commanderPolicy.choosePlay(player,
+                        ComputerUtilAbility.getSpellAbilities(player.getCardsIn(ZoneType.Command), player),
+                        this::approvePlannedPlay);
+        Predicate<SpellAbility> eligible = candidate -> !commanderPolicy.defers(player, candidate);
         if (usesFullSimulation()) {
-            return singleSpellAbilityList(simPicker.chooseSpellAbilityToPlay(null));
+            return singleSpellAbilityList(preferredCommander != null ? preferredCommander
+                    : simPicker.chooseSpellAbilityToPlay(null, eligible));
         }
 
         CardCollection playBeforeLand = CardLists.filter(
@@ -2163,6 +2192,9 @@ public class AiController {
             // Malevolent Rumble and the like: the spell whose token pays for the next one goes first
             final SpellAbility tokenMana = RampPlan.tokenManaStep(player, this::loopApproved);
             if (tokenMana != null && !isFailedCast(tokenMana)) {
+                if (preferredCommander != null) {
+                    return singleSpellAbilityList(preferredCommander);
+                }
                 VetoLog.note(player, "token-mana-first | " + tokenMana.getHostCard().getName());
                 return singleSpellAbilityList(tokenMana);
             }
@@ -2207,7 +2239,7 @@ public class AiController {
             }
         }
 
-        return singleSpellAbilityList(getSpellAbilityToPlay());
+        return singleSpellAbilityList(getSpellAbilityToPlay(preferredCommander, eligible));
     }
 
     /**
@@ -2474,7 +2506,15 @@ public class AiController {
         return null;
     }
 
-    private SpellAbility getSpellAbilityToPlay() {
+    private boolean approvePlannedPlay(SpellAbility candidate) {
+        candidate.setActivatingPlayer(player);
+        if (candidate.isSpell() && !candidate.usesTargeting()) {
+            return loopApproved(candidate);
+        }
+        return !isFailedCast(candidate) && canPlayAndPayFor(candidate) == AiPlayDecision.WillPlay;
+    }
+
+    private SpellAbility getSpellAbilityToPlay(SpellAbility preferredCommander, Predicate<SpellAbility> eligible) {
         if (skipped != null) {
             //FIXME: this is for failed SA to skip temporarily, don't know why AI computation for mana fails, maybe due to auto mana compute?
             for (SpellAbility sa : skipped) {
@@ -2491,6 +2531,13 @@ public class AiController {
             top = game.getStack().peekAbility();
         }
         final boolean topOwnedByAI = top != null && top.getActivatingPlayer().equals(player);
+
+        if (topOwnedByAI) {
+            SpellAbility response = TemporaryCreatureBlinkPolicy.respondToOwnAbility(player, top, cards, this::approvePlannedPlay);
+            if (response != null) {
+                return response;
+            }
+        }
 
         if (topOwnedByAI && flatMonteCarloActive()) {
             // Stiflenought: the AI's own "sacrifice it unless" trigger is answered with Stifle, which nothing else would do
@@ -2569,6 +2616,18 @@ public class AiController {
             // a cast that failed this turn is no candidate: the sure plays, the combo plans and the rollouts below do not look at
             // that memory, and choosing it again would end the decision (the play is refused) with the other plays never looked at
             saList.removeIf(this::isFailedCast);
+        }
+
+        saList.removeIf(eligible.negate());
+        if (preferredCommander != null) {
+            return preferredCommander;
+        }
+
+        SpellAbility discardCast = DiscardCastAi.nextPlay(player, saList, this::loopApproved,
+                ability -> getCardsToDiscard(1, 1, new CardCollection(player.getCardsIn(ZoneType.Hand)),
+                        ability, false, true));
+        if (discardCast != null) {
+            return discardCast;
         }
 
         final SpellAbility hexmage = sureHexmageImpending(saList);
@@ -2781,7 +2840,7 @@ public class AiController {
             return null; // not planning to copy the spell and not marked as something the AI would respond to
         }
 
-        return chosenSa;
+        return LifeLossPayoffAi.choose(player, chosenSa, this::isFailedCast);
     }
 
     private SpellAbility chooseSpellAbilityToPlayFromList(final List<SpellAbility> all, boolean skipCounter) {
