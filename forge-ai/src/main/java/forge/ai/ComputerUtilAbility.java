@@ -370,6 +370,33 @@ public class ComputerUtilAbility {
         return false;
     }
 
+    public static boolean hasBlitzEntryAndDeathPayoff(SpellAbility spell) {
+        return hasBlitzSelfZoneTrigger(spell, "Battlefield", null)
+                && hasBlitzSelfZoneTrigger(spell, "Graveyard", "Battlefield");
+    }
+
+    private static boolean hasBlitzSelfZoneTrigger(SpellAbility spell, String destination, String origin) {
+        return spell.getCardState().getTriggers().anyMatch(trigger -> trigger.getMode() == TriggerType.ChangesZone
+                && "Card.Self".equals(trigger.getParam("ValidCard"))
+                && destination.equals(trigger.getParam("Destination"))
+                && (origin == null || origin.equals(trigger.getParam("Origin"))));
+    }
+
+    private static boolean prefersBlitzForImmediateTriggers(Player player, SpellAbility spell) {
+        if (!spell.isBlitz()) {
+            return false;
+        }
+        if (hasBlitzEntryAndDeathPayoff(spell)) {
+            return true;
+        }
+        return player.getGame().getPhaseHandler().is(PhaseType.MAIN1, player)
+                && spell.getCardState().getTriggers().anyMatch(trigger -> trigger.getMode() == TriggerType.Attacks
+                        && "Card.Self".equals(trigger.getParam("ValidCard")))
+                && (hasBlitzSelfZoneTrigger(spell, "Battlefield", null)
+                        || hasBlitzSelfZoneTrigger(spell, "Graveyard", "Battlefield"))
+                && ComputerUtil.wouldAttackIfBlitzed(player, spell.getHostCard());
+    }
+
     public static List<SpellAbility> getOriginalAndAltCostAbilities(final List<SpellAbility> originList, final Player activator) {
         List<SpellAbility> originListWithAddCosts = Lists.newArrayList();
         for (SpellAbility sa : originList) {
@@ -385,7 +412,9 @@ public class ComputerUtilAbility {
             List<SpellAbility> priorityAltSa = Lists.newArrayList();
             List<SpellAbility> otherAltSa = Lists.newArrayList();
             for (SpellAbility altSa : saAltCosts) {
-                if (sa.getPayCosts().isOnlyManaCost()
+                if (prefersBlitzForImmediateTriggers(activator, altSa)) {
+                    priorityAltSa.add(altSa);
+                } else if (sa.getPayCosts().isOnlyManaCost()
                         && altSa.getPayCosts().isOnlyManaCost() && sa.getPayCosts().getTotalMana().compareTo(altSa.getPayCosts().getTotalMana()) == 1) {
                     // the alternative cost is strictly cheaper, so why not? (e.g. Omniscience etc.)
                     priorityAltSa.add(altSa);

@@ -35,6 +35,13 @@ Record the upstream Git revision and matching resources for each upgrade. When i
 - **Change** — During its main phase the AI can use an unrestricted one-card discard ability to set up a free, untargeted mayhem permanent. The same check can favor a recoverable card when the AI already needs to discard one. The preview uses a copied game with the same legality and cost checks.
 - **Regression** — `ForgeCommanderTest.usesAnOutletAndPrefersAFreeMayhemDiscard`.
 
+## Forecast blitz creatures with haste during precombat selection
+
+- **Reproduction** — After one command-zone cast of Henzie, Solemn Simulacrum costs four mana normally and three with blitz. With three mana available, the normal cast is unaffordable and the AI previously passed despite the legal precombat blitz.
+- **Change** — The precombat forecast evaluates a copy that can attack immediately, matching the haste blitz grants. It also accounts for the creature already being due to leave at the end step. This applies to printed and granted blitz.
+- **Mode choice** — The AI prefers blitz for creatures with both self-entry and self-death triggers in either main phase. Before combat, it also prefers blitz for creatures with a self-attack trigger paired with either of those triggers when the creature is expected to attack. Blitz supplies the card draw when the creature dies. The normal cast remains available for the usual legality and payment checks.
+- **Regression** — `ForgeCommanderTest.choosesDiscountedBlitzWhenTheNormalCastIsUnaffordable` pays for Henzie and then uses the AI-selected blitz with three mana. Additional tests exercise both affordable cast modes with Roxanne before combat, Balor before combat, and Solemn Simulacrum after combat.
+
 ## Use idle mana sources for life-loss payoffs
 
 - **Reproduction** — Betor mirror game 6, seed `7107166967536349964`, turn 31. Seat 2 left Murmuring Bosk untapped with zero life lost and Ruin-Lurker Bat in its graveyard.

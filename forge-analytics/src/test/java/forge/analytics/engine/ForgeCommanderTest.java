@@ -112,6 +112,40 @@ public class ForgeCommanderTest {
         assertTrue(result.draw());
         assertNull(result.winningSeat());
         assertNull(seat.lossGameTurn());
+        assertEquals(result.turnActivity().size(), 2);
+        GameResult.TurnActivity firstTurn = result.turnActivity().get(0);
+        assertTrue(firstTurn.completed());
+        assertEquals(firstTurn.seats().get(0).cardsDrawn(), Integer.valueOf(1));
+        assertEquals(firstTurn.seats().get(0).landsPlayed(), 1);
+        assertEquals(firstTurn.seats().get(1).nonlandEntries(), 1);
+        assertEquals(result.turnActivity().get(1).seats().get(0).cardsDrawn(), Integer.valueOf(1));
+        assertFalse(result.turnActivity().get(1).completed());
+    }
+
+    @Test
+    public void recordsSpellPaymentAndOpponentTargetedResolution() {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        Player opponent = fixture.player(1);
+        putCard(pilot, "Island", ZoneType.Battlefield);
+        Card pongify = putCard(pilot, "Pongify", ZoneType.Hand);
+        Card bear = putCard(opponent, "Grizzly Bears", ZoneType.Battlefield);
+        fixture.beginTurn(0, 3);
+
+        SpellAbility cast = pongify.getFirstSpellAbility().copy(pilot);
+        cast.getTargets().add(bear);
+        assertTrue(forge.ai.ComputerUtil.playStack(cast, pilot, fixture.game));
+        fixture.game.getStack().resolveStack();
+        GameResult result = fixture.drawGame();
+        GameResult.TurnActivity activity = result.turnActivity().get(0);
+        assertEquals(activity.seats().get(0).spellsCast(), 1);
+        assertEquals(activity.seats().get(0).opposingObjectResolutions(), 1);
+        assertEquals(activity.seats().get(1).nonlandExits(), 1);
+        assertEquals(activity.seats().get(1).tokenEntries(), 1);
+        GameResult.Cast recorded = result.casts().get(0);
+        assertEquals(recorded.card(), "Pongify");
+        assertEquals(recorded.origin(), "Hand");
+        assertEquals(recorded.manaSpent(), 1);
     }
 
     @Test
@@ -162,6 +196,7 @@ public class ForgeCommanderTest {
         assertEquals(result.incompleteMetricsReasons(), List.of("game_restarted", "snapshot_restored"));
         assertNull(result.seats().get(0).cardsDrawn());
         assertNull(result.seats().get(0).damageDealt());
+        assertTrue(result.turnActivity().isEmpty());
         assertTrue(result.draw());
         assertEquals(result.startingSeat(), Integer.valueOf(1));
     }
@@ -529,6 +564,81 @@ public class ForgeCommanderTest {
         assertTrue(forge.ai.ComputerUtil.playStack(score, pilot, fixture.game));
         assertTrue(fixture.game.getCardState(talisman).isInZone(ZoneType.Graveyard));
         assertTrue(fixture.game.getCardState(expensive).isInZone(ZoneType.Hand));
+    }
+
+    @Test
+    public void choosesDiscountedBlitzWhenTheNormalCastIsUnaffordable() {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        Card henzie = putCard(pilot, "Henzie \"Toolbox\" Torre", ZoneType.Command);
+        pilot.addCommander(henzie);
+        List<Card> sources = List.of(putCard(pilot, "Forest", ZoneType.Battlefield),
+                putCard(pilot, "Swamp", ZoneType.Battlefield), putCard(pilot, "Mountain", ZoneType.Battlefield));
+        fixture.beginTurn(0, 13);
+
+        assertTrue(forge.ai.ComputerUtil.playStack(henzie.getFirstSpellAbility().copy(pilot), pilot, fixture.game));
+        fixture.game.getStack().resolveStack();
+        assertTrue(fixture.game.getCardState(henzie).isInPlay());
+        sources.forEach(source -> source.setTapped(false));
+
+        Card solemn = putCard(pilot, "Solemn Simulacrum", ZoneType.Hand);
+        assertFalse(ComputerUtilCost.canPayCost(solemn.getFirstSpellAbility().copy(pilot), pilot, false));
+        List<SpellAbility> plays = pilot.getController().chooseSpellAbilityToPlay();
+        assertTrue(plays != null && !plays.isEmpty());
+        SpellAbility blitz = plays.get(0);
+        assertEquals(blitz.getHostCard(), solemn);
+        assertTrue(blitz.isBlitz());
+        assertTrue(forge.ai.ComputerUtil.playStack(blitz, pilot, fixture.game));
+        assertEquals(blitz.getTotalManaSpent(), 3);
+        fixture.game.getStack().resolveStack();
+        assertTrue(fixture.game.getCardState(solemn).isInPlay());
+    }
+
+    @Test
+    public void prefersBlitzForEntryAndAttackWhenTheNormalCastIsAffordable() {
+        assertPrefersBlitzWithAffordableNormalCast("Roxanne, Starfall Savant", PhaseType.MAIN1, "Forest", "Mountain", 4, false);
+    }
+
+    @Test
+    public void prefersBlitzForAttackAndDeathWhenTheNormalCastIsAffordable() {
+        assertPrefersBlitzWithAffordableNormalCast("Balor", PhaseType.MAIN1, "Mountain", "Mountain", 4, true);
+    }
+
+    @Test
+    public void prefersBlitzForEntryAndDeathAfterCombat() {
+        assertPrefersBlitzWithAffordableNormalCast("Solemn Simulacrum", PhaseType.MAIN2, "Forest", "Mountain", 3, false);
+    }
+
+    private void assertPrefersBlitzWithAffordableNormalCast(String creature, PhaseType phase,
+                                                            String extraLand, String otherLand, int blitzCost,
+                                                            boolean opponentArtifact) {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        Card henzie = putCard(pilot, "Henzie \"Toolbox\" Torre", ZoneType.Command);
+        pilot.addCommander(henzie);
+        List<Card> sources = List.of(putCard(pilot, "Forest", ZoneType.Battlefield),
+                putCard(pilot, "Swamp", ZoneType.Battlefield), putCard(pilot, "Mountain", ZoneType.Battlefield));
+        fixture.beginTurn(0, 13);
+        assertTrue(forge.ai.ComputerUtil.playStack(henzie.getFirstSpellAbility().copy(pilot), pilot, fixture.game));
+        fixture.game.getStack().resolveStack();
+        sources.forEach(source -> source.setTapped(false));
+        putCard(pilot, extraLand, ZoneType.Battlefield);
+        putCard(pilot, otherLand, ZoneType.Battlefield);
+        fixture.game.getPhaseHandler().devModeSet(phase, pilot, 13);
+
+        if (opponentArtifact) {
+            // Balor's existing cast heuristic expects a legal artifact sacrifice target.
+            putCard(fixture.player(1), "Sol Ring", ZoneType.Battlefield);
+        }
+        Card card = putCard(pilot, creature, ZoneType.Hand);
+        assertTrue(ComputerUtilCost.canPayCost(card.getFirstSpellAbility().copy(pilot), pilot, false));
+        List<SpellAbility> plays = pilot.getController().chooseSpellAbilityToPlay();
+        assertTrue(plays != null && !plays.isEmpty());
+        SpellAbility chosen = plays.get(0);
+        assertEquals(chosen.getHostCard(), card);
+        assertTrue(chosen.isBlitz());
+        assertTrue(forge.ai.ComputerUtil.playStack(chosen, pilot, fixture.game));
+        assertEquals(chosen.getTotalManaSpent(), blitzCost);
     }
 
     @Test
