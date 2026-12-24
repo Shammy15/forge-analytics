@@ -1389,6 +1389,17 @@ public class ComputerUtil {
                 && !sa.hasParam("ActivationPhases");
     }
 
+    static boolean wouldAttackIfBlitzed(final Player ai, final Card card) {
+        if (ai.getGame().getReplacementHandler().wouldPhaseBeSkipped(ai, PhaseType.COMBAT_BEGIN)) {
+            return false;
+        }
+        Card blitzed = CardCopyService.getLKICopy(card);
+        blitzed.setSickness(false);
+        blitzed.addChangedSVars(Collections.singletonMap("EndOfTurnLeavePlay", "Blitz"),
+                Long.MAX_VALUE, 0);
+        return ComputerUtilCard.doesSpecifiedCreatureAttackAI(ai, blitzed);
+    }
+
     public static boolean castPermanentInMain1(final Player ai, final SpellAbility sa) {
         final Card card = sa.getHostCard();
         final CardState cardState = card.isFaceDown() ? card.getState(CardStateName.Original) : card.getCurrentState();
@@ -1421,7 +1432,7 @@ public class ComputerUtil {
         }
 
         // cast Blitz in main 1 if the creature attacks
-        if (sa.isBlitz() && ComputerUtilCard.doesSpecifiedCreatureAttackAI(ai, card)) {
+        if (sa.isBlitz() && (ComputerUtilAbility.hasBlitzEntryAndDeathPayoff(sa) || wouldAttackIfBlitzed(ai, card))) {
             return true;
         }
 

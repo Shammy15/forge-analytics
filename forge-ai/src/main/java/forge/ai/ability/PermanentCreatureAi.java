@@ -49,8 +49,9 @@ public class PermanentCreatureAi extends PermanentAi {
             }
         }
 
-        // Blitz Keyword: avoid casting in Main2
-        if (sa.isBlitz() && ph.getPhase().isAfter(PhaseType.MAIN1)) {
+        // Blitz can still deliver two triggers and a card after combat when it has entry and death payoffs.
+        if (sa.isBlitz() && ph.getPhase().isAfter(PhaseType.MAIN1)
+                && !(ph.is(PhaseType.MAIN2, ai) && ComputerUtilAbility.hasBlitzEntryAndDeathPayoff(sa))) {
             return false;
         }
 

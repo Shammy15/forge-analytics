@@ -567,6 +567,81 @@ public class ForgeCommanderTest {
     }
 
     @Test
+    public void choosesDiscountedBlitzWhenTheNormalCastIsUnaffordable() {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        Card henzie = putCard(pilot, "Henzie \"Toolbox\" Torre", ZoneType.Command);
+        pilot.addCommander(henzie);
+        List<Card> sources = List.of(putCard(pilot, "Forest", ZoneType.Battlefield),
+                putCard(pilot, "Swamp", ZoneType.Battlefield), putCard(pilot, "Mountain", ZoneType.Battlefield));
+        fixture.beginTurn(0, 13);
+
+        assertTrue(forge.ai.ComputerUtil.playStack(henzie.getFirstSpellAbility().copy(pilot), pilot, fixture.game));
+        fixture.game.getStack().resolveStack();
+        assertTrue(fixture.game.getCardState(henzie).isInPlay());
+        sources.forEach(source -> source.setTapped(false));
+
+        Card solemn = putCard(pilot, "Solemn Simulacrum", ZoneType.Hand);
+        assertFalse(ComputerUtilCost.canPayCost(solemn.getFirstSpellAbility().copy(pilot), pilot, false));
+        List<SpellAbility> plays = pilot.getController().chooseSpellAbilityToPlay();
+        assertTrue(plays != null && !plays.isEmpty());
+        SpellAbility blitz = plays.get(0);
+        assertEquals(blitz.getHostCard(), solemn);
+        assertTrue(blitz.isBlitz());
+        assertTrue(forge.ai.ComputerUtil.playStack(blitz, pilot, fixture.game));
+        assertEquals(blitz.getTotalManaSpent(), 3);
+        fixture.game.getStack().resolveStack();
+        assertTrue(fixture.game.getCardState(solemn).isInPlay());
+    }
+
+    @Test
+    public void prefersBlitzForEntryAndAttackWhenTheNormalCastIsAffordable() {
+        assertPrefersBlitzWithAffordableNormalCast("Roxanne, Starfall Savant", PhaseType.MAIN1, "Forest", "Mountain", 4, false);
+    }
+
+    @Test
+    public void prefersBlitzForAttackAndDeathWhenTheNormalCastIsAffordable() {
+        assertPrefersBlitzWithAffordableNormalCast("Balor", PhaseType.MAIN1, "Mountain", "Mountain", 4, true);
+    }
+
+    @Test
+    public void prefersBlitzForEntryAndDeathAfterCombat() {
+        assertPrefersBlitzWithAffordableNormalCast("Solemn Simulacrum", PhaseType.MAIN2, "Forest", "Mountain", 3, false);
+    }
+
+    private void assertPrefersBlitzWithAffordableNormalCast(String creature, PhaseType phase,
+                                                            String extraLand, String otherLand, int blitzCost,
+                                                            boolean opponentArtifact) {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        Card henzie = putCard(pilot, "Henzie \"Toolbox\" Torre", ZoneType.Command);
+        pilot.addCommander(henzie);
+        List<Card> sources = List.of(putCard(pilot, "Forest", ZoneType.Battlefield),
+                putCard(pilot, "Swamp", ZoneType.Battlefield), putCard(pilot, "Mountain", ZoneType.Battlefield));
+        fixture.beginTurn(0, 13);
+        assertTrue(forge.ai.ComputerUtil.playStack(henzie.getFirstSpellAbility().copy(pilot), pilot, fixture.game));
+        fixture.game.getStack().resolveStack();
+        sources.forEach(source -> source.setTapped(false));
+        putCard(pilot, extraLand, ZoneType.Battlefield);
+        putCard(pilot, otherLand, ZoneType.Battlefield);
+        fixture.game.getPhaseHandler().devModeSet(phase, pilot, 13);
+
+        if (opponentArtifact) {
+            // Balor's existing cast heuristic expects a legal artifact sacrifice target.
+            putCard(fixture.player(1), "Sol Ring", ZoneType.Battlefield);
+        }
+        Card card = putCard(pilot, creature, ZoneType.Hand);
+        assertTrue(ComputerUtilCost.canPayCost(card.getFirstSpellAbility().copy(pilot), pilot, false));
+        List<SpellAbility> plays = pilot.getController().chooseSpellAbilityToPlay();
+        assertTrue(plays != null && !plays.isEmpty());
+        SpellAbility chosen = plays.get(0);
+        assertEquals(chosen.getHostCard(), card);
+        assertTrue(chosen.isBlitz());
+        assertTrue(forge.ai.ComputerUtil.playStack(chosen, pilot, fixture.game));
+        assertEquals(chosen.getTotalManaSpent(), blitzCost);
+    }
+
+    @Test
     public void previewsTheGraveyardDiscountWithoutACommanderPreference() {
         Fixture fixture = new Fixture();
         Player pilot = fixture.player(0);
