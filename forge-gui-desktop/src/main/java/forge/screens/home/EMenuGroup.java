@@ -14,6 +14,7 @@ public enum EMenuGroup {
     PUZZLE ("lblPuzzles"),
     GAUNTLET ("lblGauntlets"),
     ROGUE ("lblRogueCommander"),
+    ANALYTICS ("lblAnalytics"),
     SETTINGS ("lblGameSettings");
 
     private final String strTitle;

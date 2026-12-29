@@ -2,6 +2,10 @@ package forge.gamemodes.replay;
 
 import forge.game.Game;
 import forge.game.GameType;
+import forge.game.event.GameEvent;
+import forge.game.event.GameEventGameStarted;
+import forge.game.event.GameEventTurnBegan;
+import forge.game.event.GameEventTurnPhase;
 import forge.game.player.PlayerView;
 import forge.gamemodes.net.server.HostingServer;
 import forge.gui.control.GameEventForwarder;
@@ -11,6 +15,7 @@ import forge.player.PlayerControllerHuman;
 import forge.trackable.TrackableCollection;
 import forge.util.IHasForgeLog;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +33,7 @@ public final class ReplaySession implements IHasForgeLog {
     private final ReplayRecorder recorder;
     private final RecordingGuiGame gui;
     private final GameEventForwarder forwarder;
+    private boolean firstPosition = true;
 
     private ReplaySession(final Game game0, final List<PlayerControllerHuman> humans, final ReplayRecorder recorder0) {
         game = game0;
@@ -56,12 +62,22 @@ public final class ReplaySession implements IHasForgeLog {
             }
             final ReplayRecorder recorder = new ReplayRecorder(ReplayStore.newFile(), title(game));
             final ReplaySession session = new ReplaySession(game, humans, recorder);
-            session.attach();
+            session.attach(null);
             return session;
         } catch (final IOException | RuntimeException e) {
             netLog.error(e, "Could not start recording a replay");
             return null;
         }
+    }
+
+    /** A headless simulation has no human input queue. Record from the requested seat using the same
+     * event batches as a local match, outside the rolling list of personal replays. */
+    public static ReplaySession beginSimulation(final Game game, final int focusSeat, final File file) throws IOException {
+        final ReplayRecorder recorder = new ReplayRecorder(file, title(game));
+        final ReplaySession session = new ReplaySession(game, List.of(), recorder);
+        session.gui.setSimulation();
+        session.attach(game.getRegisteredPlayers().get(focusSeat - 1).getView());
+        return session;
     }
 
     private static String title(final Game game) {
@@ -80,7 +96,7 @@ public final class ReplaySession implements IHasForgeLog {
     }
 
     /** Wires the hidden GUI in the way {@code HostedMatch} wires a remote client's. */
-    private void attach() {
+    private void attach(final PlayerView spectator) {
         gui.setGameView(game.getView());
         gui.setForwarder(forwarder);
         game.subscribeToEvents(forwarder);
@@ -91,7 +107,28 @@ public final class ReplaySession implements IHasForgeLog {
             hc.setReplayGui(gui);
             mine.add(hc.getLocalPlayerView());
         }
+        if (spectator != null) {
+            mine.add(spectator);
+        }
         gui.openView(new TrackableCollection<>(mine));
+    }
+
+    public boolean hasFailed() {
+        return recorder.hasFailed();
+    }
+
+    /** Publish a saved position whose view has already been populated, without playing a game. */
+    public void recordPosition() {
+        var view = game.getView();
+        var player = view.getPlayerTurn();
+        List<GameEvent> events = new ArrayList<>();
+        if (firstPosition) {
+            events.add(new GameEventGameStarted(view.getGameType(), player, view.getPlayers()));
+            firstPosition = false;
+        }
+        events.add(new GameEventTurnBegan(player, view.getTurn()));
+        events.add(new GameEventTurnPhase(player, view.getPhase(), "dev"));
+        gui.handleGameEvents(events);
     }
 
     /** The game is over: write what is left and close the file. */

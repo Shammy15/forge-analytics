@@ -44,6 +44,7 @@ import forge.game.card.CounterEnumType;
 import forge.game.GameView;
 import forge.game.player.PlayerView;
 import forge.game.zone.ZoneType;
+import forge.gamemodes.net.client.ReplayPlayer;
 import forge.gui.framework.DragCell;
 import forge.gui.framework.DragTab;
 import forge.gui.framework.EDocID;
@@ -302,6 +303,9 @@ public class VField implements IVDoc<CField> {
     }
     public void updateZones() {
         detailsPanel.updateZones();
+        if (ReplayPlayer.isTurnReplay(matchUI)) {
+            detailsPanel.showUnavailableZones();
+        }
     }
 
     public void updateTabLabel() {

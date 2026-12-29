@@ -28,13 +28,17 @@ public final class AnalyticsCommand {
     private AnalyticsCommand() {}
 
     public static int run(String[] args, Consumer<Path> initializeForge) {
+        return run(args, initializeForge, false);
+    }
+
+    public static int run(String[] args, Consumer<Path> initializeForge, boolean record) {
         System.setProperty("java.awt.headless", "true");
         if (args.length == 1 && args[0].equals("--help")) {
             System.out.println(USAGE);
             return 0;
         }
         try {
-            play(args, initializeForge);
+            play(args, initializeForge, record);
             return 0;
         } catch (IllegalArgumentException e) {
             System.err.println(e.getMessage());
@@ -49,7 +53,11 @@ public final class AnalyticsCommand {
         }
     }
 
-    private static void play(String[] args, Consumer<Path> initializeForge) throws Exception {
+    public static Path replayPath(Path output) {
+        return output.resolveSibling(output.getFileName() + ".frp");
+    }
+
+    private static void play(String[] args, Consumer<Path> initializeForge, boolean record) throws Exception {
         GameArguments game = GameArguments.parse(args);
         Path output = game.output();
         if (Files.exists(output) || !Files.isDirectory(output.getParent())) {
@@ -58,8 +66,19 @@ public final class AnalyticsCommand {
 
         ForgeCommander commander = new ForgeCommander(game.assets());
         initializeForge.accept(game.assets());
-        GameResult result = commander.play(game.seed(), game.targetSeat(), game.seats(), game.searchMode(), game.timeoutSeconds());
-        writeResult(output, result);
+        Path recording = record ? Files.createTempFile(output.getParent(), ".replay-", ".tmp") : null;
+        try {
+            GameResult result = commander.play(game.seed(), game.targetSeat(), game.seats(), game.searchMode(),
+                    game.timeoutSeconds(), recording);
+            writeResult(output, result);
+            if (recording != null && Files.exists(recording)) {
+                Files.move(recording, replayPath(output));
+            }
+        } finally {
+            if (recording != null) {
+                Files.deleteIfExists(recording);
+            }
+        }
         System.out.println("Game result written to " + output);
     }
 

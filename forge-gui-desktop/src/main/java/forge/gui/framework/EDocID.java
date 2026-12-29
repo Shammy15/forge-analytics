@@ -10,6 +10,7 @@ import com.google.common.collect.ObjectArrays;
 
 import forge.game.zone.ZoneType;
 import forge.screens.deckeditor.views.*;
+import forge.screens.home.VSubmenuAnalytics;
 import forge.screens.home.gauntlet.*;
 import forge.screens.home.rogue.VSubmenuRogueAether;
 import forge.screens.home.rogue.VSubmenuRogueCodex;
@@ -84,6 +85,7 @@ public enum EDocID {
     HOME_ROGUESTATS (VSubmenuRogueCodex.SINGLETON_INSTANCE),
     HOME_ROGUEAETHER (VSubmenuRogueAether.SINGLETON_INSTANCE),
     HOME_ROGUEHISTORY (VSubmenuRogueHistory.SINGLETON_INSTANCE),
+    HOME_ANALYTICS (VSubmenuAnalytics.SINGLETON_INSTANCE),
     HOME_PREFERENCES (VSubmenuPreferences.SINGLETON_INSTANCE),
     HOME_ACHIEVEMENTS (VSubmenuAchievements.SINGLETON_INSTANCE),
     HOME_AVATARS (VSubmenuAvatars.SINGLETON_INSTANCE),

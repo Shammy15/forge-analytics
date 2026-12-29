@@ -3,6 +3,7 @@ package forge.gamemodes.net;
 import forge.card.CardStateName;
 import forge.game.GameView;
 import forge.game.event.GameEvent;
+import forge.gamemodes.net.client.ReplayPlayer;
 import forge.game.card.CardView;
 import forge.game.card.CardView.CardStateView;
 import forge.game.phase.PhaseType;
@@ -153,15 +154,21 @@ public abstract class NetworkGuiGame extends AbstractGuiGame implements IHasForg
                 hasEvents ? packet.getEvents().size() : 0, System.currentTimeMillis() - startTime);
 
         // Unwrap and dispatch events now that new objects are in the tracker.
+        List<GameEvent> resolvedEvents = List.of();
         if (hasEvents) {
-            List<GameEvent> resolvedEvents = TrackableSerializer.unwrapEvents(packet.getEvents(), tracker);
+            resolvedEvents = TrackableSerializer.unwrapEvents(packet.getEvents(), tracker);
+        }
+        if (isReplay() && ReplayPlayer.skipRedraw(this, resolvedEvents)) {
+            // Keep the log in sync while fast-forwarding. Only the destination needs a full redraw.
+            for (GameEvent event : resolvedEvents) {
+                getGameView().getGameLog().getEventVisitor().recieve(event);
+            }
+        } else {
             if (!resolvedEvents.isEmpty()) {
                 handleGameEvents(resolvedEvents);
             }
+            afterDeltaApplied();
         }
-
-        // TODO shouldn't be needed if hands are ordered correctly
-        afterDeltaApplied();
 
         if (packet.hasChecksum()) {
             int serverChecksum = packet.getChecksum();
