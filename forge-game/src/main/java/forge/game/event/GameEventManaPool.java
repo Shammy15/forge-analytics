@@ -3,14 +3,16 @@ package forge.game.event;
 import java.util.Set;
 
 import forge.card.MagicColor;
+import forge.game.card.CardView;
 import forge.game.player.Player;
 import forge.game.player.PlayerView;
 import forge.util.Lang;
 
-public record GameEventManaPool(PlayerView player, EventValueChangeType mode, Set<MagicColor.Color> colors) implements GameEvent {
+public record GameEventManaPool(PlayerView player, EventValueChangeType mode, Set<MagicColor.Color> colors,
+                                CardView productionSource, int amountProduced) implements GameEvent {
 
     public GameEventManaPool(Player player, EventValueChangeType mode, Set<MagicColor.Color> colors) {
-        this(PlayerView.get(player), mode, colors);
+        this(PlayerView.get(player), mode, colors, null, 0);
     }
 
     @Override

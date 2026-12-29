@@ -26,10 +26,13 @@ import forge.card.mana.ManaCostShard;
 import forge.game.Game;
 import forge.game.ability.AbilityKey;
 import forge.game.cost.CostPayment;
+import forge.game.card.Card;
+import forge.game.card.CardView;
 import forge.game.event.EventValueChangeType;
 import forge.game.event.GameEventManaPool;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
+import forge.game.player.PlayerView;
 import forge.game.replacement.ReplacementLayer;
 import forge.game.replacement.ReplacementType;
 import forge.game.spellability.AbilityManaPart;
@@ -68,14 +71,21 @@ public class ManaPool extends ManaConversionMatrix implements Iterable<Mana> {
         addMana(Arrays.asList(manaList));
     }
     public final void addMana(final Iterable<Mana> manaList) {
+        addMana(manaList, null);
+    }
+
+    public final void addMana(final Iterable<Mana> manaList, final Card productionSource) {
         Set<MagicColor.Color> colors = EnumSet.noneOf(MagicColor.Color.class);
+        int amount = 0;
         for (final Mana m : manaList) {
             floatingMana.put(m.getColor(), m);
             colors.add(MagicColor.Color.fromByte(m.getColor()));
+            amount++;
         }
         if (!colors.isEmpty()) {
             owner.updateManaForView();
-            owner.getGame().fireEvent(new GameEventManaPool(owner, EventValueChangeType.Added, colors));
+            owner.getGame().fireEvent(new GameEventManaPool(PlayerView.get(owner), EventValueChangeType.Added, colors,
+                    CardView.get(productionSource), productionSource == null ? 0 : amount));
         }
     }
 

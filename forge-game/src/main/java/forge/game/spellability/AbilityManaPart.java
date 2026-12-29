@@ -206,7 +206,7 @@ public class AbilityManaPart implements java.io.Serializable {
             }
         }
 
-        manaPool.addMana(this.lastManaProduced);
+        manaPool.addMana(this.lastManaProduced, source);
 
         final Map<AbilityKey, Object> runParams = AbilityKey.mapFromCard(source);
         runParams.put(AbilityKey.Player, player);

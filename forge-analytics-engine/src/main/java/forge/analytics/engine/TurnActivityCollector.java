@@ -4,8 +4,10 @@ import forge.analytics.metrics.GameResult;
 import forge.game.Game;
 import forge.game.card.Card;
 import forge.game.event.GameEvent;
+import forge.game.event.GameEventAttackersDeclared;
 import forge.game.event.GameEventCardChangeZone;
 import forge.game.event.GameEventLandPlayed;
+import forge.game.event.GameEventManaPool;
 import forge.game.event.GameEventPlayerDamaged;
 import forge.game.event.GameEventSpellAbilityCast;
 import forge.game.event.GameEventSpellResolved;
@@ -29,6 +31,11 @@ final class TurnActivityCollector {
     private final List<GameResult.TurnActivity> turns = new ArrayList<>();
     private final List<GameResult.Cast> casts = new ArrayList<>();
     private final List<GameResult.BattlefieldEntry> entries = new ArrayList<>();
+    private final List<GameResult.BattlefieldExit> exits = new ArrayList<>();
+    private final List<GameResult.PlayerDamage> playerDamage = new ArrayList<>();
+    private final List<GameResult.Attack> attacks = new ArrayList<>();
+    private final List<GameResult.TriggerResolution> triggerResolutions = new ArrayList<>();
+    private final List<GameResult.ManaProduction> manaProduction = new ArrayList<>();
     private final List<Counts> counts = new ArrayList<>();
     private int gameTurn;
     private int activeSeat;
@@ -58,14 +65,29 @@ final class TurnActivityCollector {
             int target = number(damage.target());
             counts.get(target - 1).damageTaken += damage.amount();
             int source = damage.source() == null ? 0 : number(damage.source().getController());
+            if (damage.source() != null) {
+                playerDamage.add(new GameResult.PlayerDamage(gameTurn, source, target, damage.source().getId(),
+                        damage.amount(), damage.combat(), damage.source().isToken(), damage.source().isCommander(), phase()));
+            }
             if (source != 0 && source != target) {
                 counts.get(source - 1).damageDealt += damage.amount();
             }
+        } else if (event instanceof GameEventAttackersDeclared attack) {
+            for (var entry : attack.attackersMap().entries()) {
+                var card = entry.getValue();
+                Integer defender = entry.getKey() instanceof PlayerView player ? number(player) : null;
+                attacks.add(new GameResult.Attack(gameTurn, number(attack.player()), card.getId(),
+                        card.isToken(), card.isCommander(), defender, phase()));
+            }
+        } else if (event instanceof GameEventManaPool mana && mana.productionSource() != null) {
+            var card = mana.productionSource();
+            manaProduction.add(new GameResult.ManaProduction(gameTurn, number(mana.player()), card.getId(),
+                    card.getName(), card.isToken(), mana.amountProduced(), phase()));
         } else if (event instanceof GameEventCardChangeZone change && change.card() != null
                 && !change.card().getCurrentState().isLand()) {
             boolean enters = change.to() != null && change.to().zoneType() == ZoneType.Battlefield;
             boolean exits = change.from() != null && change.from().zoneType() == ZoneType.Battlefield;
-            int seat = number(change.card().getController());
+            int seat = enters ? number(change.to().player()) : exits ? number(change.from().player()) : 0;
             if (seat != 0 && enters != exits) {
                 Counts activity = counts.get(seat - 1);
                 if (enters) {
@@ -74,9 +96,12 @@ final class TurnActivityCollector {
                         activity.tokens++;
                     }
                     entries.add(new GameResult.BattlefieldEntry(gameTurn, seat, change.card().getId(),
-                            change.card().getName(), change.card().isToken()));
+                            change.card().getName(), change.card().isToken(), change.card().isCommander(), phase()));
                 } else {
                     activity.exits++;
+                    this.exits.add(new GameResult.BattlefieldExit(gameTurn, seat, change.card().getId(),
+                            change.card().getName(), change.card().isToken(), change.card().isCommander(),
+                            change.to() == null ? null : change.to().zoneType().name(), phase()));
                 }
             }
         } else if (event instanceof GameEventSpellAbilityCast cast && !game.getStack().isEmpty()) {
@@ -85,6 +110,12 @@ final class TurnActivityCollector {
                 recordCast(ability);
             }
         } else if (event instanceof GameEventSpellResolved resolved) {
+            if (resolved.triggerType() != null && resolved.spell().getHostCard() != null) {
+                var card = resolved.spell().getHostCard();
+                triggerResolutions.add(new GameResult.TriggerResolution(gameTurn, number(resolved.activatingPlayer()),
+                        card.getId(), card.getName(), resolved.triggerType().name(), resolved.stackDescription(),
+                        resolved.hasFizzled(), phase(), resolved.triggerDescription(), resolved.triggerExecuteKey()));
+            }
             Integer seat = opposingActions.remove(resolved.spell().getId());
             if (seat != null && !resolved.hasFizzled()) {
                 counts.get(seat - 1).opposingResolutions++;
@@ -111,7 +142,9 @@ final class TurnActivityCollector {
             casts.add(new GameResult.Cast(gameTurn, seat, card.getId(), ability.getCardState().getName(),
                     card.getCastFrom() == null ? null : card.getCastFrom().getZoneType().name(),
                     card.isCommander(), ability.getCardState().getType().isCreature(), card.getCMC(),
-                    ability.getTotalManaSpent(), ability.getAlternativeCost() == null ? null : ability.getAlternativeCost().name()));
+                    ability.getTotalManaSpent(), ability.getAlternativeCost() == null ? null : ability.getAlternativeCost().name(),
+                    (int) ability.getPayingMana().stream()
+                            .filter(mana -> mana.getSourceCard() != null && mana.getSourceCard().isToken()).count(), phase()));
         }
     }
 
@@ -131,6 +164,26 @@ final class TurnActivityCollector {
         return entries;
     }
 
+    List<GameResult.BattlefieldExit> exits() {
+        return exits;
+    }
+
+    List<GameResult.PlayerDamage> playerDamage() {
+        return playerDamage;
+    }
+
+    List<GameResult.Attack> attacks() {
+        return attacks;
+    }
+
+    List<GameResult.TriggerResolution> triggerResolutions() {
+        return triggerResolutions;
+    }
+
+    List<GameResult.ManaProduction> manaProduction() {
+        return manaProduction;
+    }
+
     private GameResult.TurnActivity snapshot(boolean completed, boolean drawsKnown) {
         List<GameResult.SeatActivity> result = new ArrayList<>();
         for (int index = 0; index < players.size(); index++) {
@@ -142,6 +195,11 @@ final class TurnActivityCollector {
                     completed && !player.hasLost() ? player.getCardsIn(ZoneType.Hand).size() : null));
         }
         return new GameResult.TurnActivity(gameTurn, activeSeat, completed, result);
+    }
+
+    private String phase() {
+        var phase = game.getPhaseHandler().getPhase();
+        return phase == null ? null : phase.name();
     }
 
     private int number(PlayerView player) {
