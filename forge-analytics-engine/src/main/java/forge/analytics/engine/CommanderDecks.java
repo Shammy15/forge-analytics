@@ -12,10 +12,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Locale;
 
-final class CommanderDecks {
+public final class CommanderDecks {
     private CommanderDecks() {}
 
-    static Deck read(Path path, byte[] contents) {
+    public static Deck read(Path path, byte[] contents) {
         String filename = path.getFileName().toString();
         String lowerName = filename.toLowerCase(Locale.ROOT);
         String text;
