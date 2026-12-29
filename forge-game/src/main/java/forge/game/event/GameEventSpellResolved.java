@@ -1,12 +1,19 @@
 package forge.game.event;
 
+import forge.game.player.PlayerView;
 import forge.game.spellability.SpellAbility;
+import forge.game.trigger.TriggerType;
 import forge.game.spellability.SpellAbilityView;
 
-public record GameEventSpellResolved(SpellAbilityView spell, boolean hasFizzled, String stackDescription) implements GameEvent {
+public record GameEventSpellResolved(SpellAbilityView spell, boolean hasFizzled, String stackDescription,
+                                    PlayerView activatingPlayer, TriggerType triggerType,
+                                    String triggerDescription, String triggerExecuteKey) implements GameEvent {
 
     public GameEventSpellResolved(SpellAbility spell, boolean hasFizzled) {
-        this(SpellAbilityView.get(spell), hasFizzled, spell.getStackDescription());
+        this(SpellAbilityView.get(spell), hasFizzled, spell.getStackDescription(),
+                PlayerView.get(spell.getActivatingPlayer()), spell.isTrigger() ? spell.getTrigger().getMode() : null,
+                spell.isTrigger() ? spell.getTrigger().getParam("TriggerDescription") : null,
+                spell.isTrigger() ? spell.getTrigger().getParam("Execute") : null);
     }
 
     @Override

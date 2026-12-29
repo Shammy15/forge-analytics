@@ -33,6 +33,7 @@ public final class ForgeGameMetrics {
     private final Game game;
     private final Map<Integer, Seat> seats = new LinkedHashMap<>();
     private final Set<String> incompleteReasons = new LinkedHashSet<>();
+    private final List<GameResult.TurnState> turnStates = new ArrayList<>();
     private final List<TurnLogEntry> turnLog = new ArrayList<>();
     private final List<Player> players;
     private final TurnActivityCollector activity;
@@ -88,7 +89,12 @@ public final class ForgeGameMetrics {
             if (activeSeat != null && incompleteReasons.isEmpty()) {
                 completeTurn();
             }
-            String snapshot = TurnSnapshot.capture(players);
+            List<GameResult.SeatState> state = TurnSnapshot.capture(players);
+            String snapshot = TurnSnapshot.format(state, players);
+            if (incompleteReasons.isEmpty()) {
+                turnStates.add(new GameResult.TurnState(began.turnNumber(), seat(began.turnOwner()).number,
+                        "START", activeSeat == null ? null : activeGameTurn, state));
+            }
             List<GameLogEntry> entries = game.getGameLog().getAllEntries();
             int position = entries.size();
             if (activeSeat != null && cleanupEventSeen) {
@@ -190,16 +196,27 @@ public final class ForgeGameMetrics {
                     reliable ? seat.damageDealt : null, reliable ? seat.damageTaken : null,
                     reliable ? seat.landsPlayed : null, reliable ? seat.completedOwnTurns : null,
                     reliable ? seat.ownTurnsWithoutLandPlay : null,
-                    reliable ? seat.ownTurnsEndingWithEmptyHand : null));
+                    reliable ? seat.ownTurnsEndingWithEmptyHand : null,
+                    registration.getCommanders().stream().map(forge.item.PaperCard::getName).toList()));
         }
-        List<String> gameLog = gameLog();
+        List<GameResult.SeatState> finalState = activeSeat == null ? List.of() : TurnSnapshot.capture(players);
+        List<GameResult.TurnState> states = new ArrayList<>();
+        if (reliable) {
+            states.addAll(turnStates);
+            if (activeSeat != null) {
+                states.add(new GameResult.TurnState(activeGameTurn, activeSeat.number, "GAME_END", null, finalState));
+            }
+        }
+        List<String> gameLog = gameLog(finalState);
         return new GameResult(GameResult.CURRENT_SCHEMA_VERSION, seed, focusSeat, version, System.getProperty("java.version"), assets.toString(),
                 startingSeat, outcome.getWinCondition().name(), outcome.isDraw(), winner, outcome.getLastTurnNumber(),
                 elapsedMillis, reasons, results, gameLog, searchMode.option(), reliable ? activity.result(cleanupEventSeen) : List.of(),
-                reliable ? activity.casts() : List.of(), reliable ? activity.entries() : List.of());
+                reliable ? activity.casts() : List.of(), reliable ? activity.entries() : List.of(),
+                reliable ? activity.exits() : List.of(), reliable ? activity.playerDamage() : List.of(),
+                reliable ? activity.attacks() : List.of(), reliable ? activity.triggerResolutions() : List.of(), reliable ? activity.manaProduction() : List.of(), states);
     }
 
-    private List<String> gameLog() {
+    private List<String> gameLog(List<GameResult.SeatState> finalState) {
         List<GameLogEntry> entries = game.getGameLog().getAllEntries();
         List<String> combined = new ArrayList<>(entries.size() + turnLog.size() + 1);
         int index = 0;
@@ -213,7 +230,7 @@ public final class ForgeGameMetrics {
             combined.add(entries.get(index++).toString());
         }
         if (activeSeat != null) {
-            combined.add(turnLabel("Game ends on", activeGameTurn, activeSeat) + TurnSnapshot.capture(players));
+            combined.add(turnLabel("Game ends on", activeGameTurn, activeSeat) + TurnSnapshot.format(finalState, players));
         }
         return combined;
     }

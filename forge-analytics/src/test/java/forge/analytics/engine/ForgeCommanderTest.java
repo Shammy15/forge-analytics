@@ -127,7 +127,8 @@ public class ForgeCommanderTest {
         Fixture fixture = new Fixture();
         Player pilot = fixture.player(0);
         Player opponent = fixture.player(1);
-        putCard(pilot, "Island", ZoneType.Battlefield);
+        Card island = putCard(pilot, "Island", ZoneType.Battlefield);
+        island.setGamePieceType(forge.card.GamePieceType.TOKEN);
         Card pongify = putCard(pilot, "Pongify", ZoneType.Hand);
         Card bear = putCard(opponent, "Grizzly Bears", ZoneType.Battlefield);
         fixture.beginTurn(0, 3);
@@ -146,6 +147,27 @@ public class ForgeCommanderTest {
         assertEquals(recorded.card(), "Pongify");
         assertEquals(recorded.origin(), "Hand");
         assertEquals(recorded.manaSpent(), 1);
+        assertEquals(recorded.tokenManaSpent(), 1);
+        assertEquals(result.battlefieldExits().get(0).cardId(), bear.getId());
+        assertEquals(result.battlefieldExits().get(0).seat(), 2);
+        assertEquals(result.manaProduction().size(), 1);
+        GameResult.ManaProduction production = result.manaProduction().get(0);
+        assertEquals(production.cardId(), island.getId());
+        assertEquals(production.seat(), 1);
+        assertEquals(production.amount(), 1);
+        assertTrue(production.token());
+        assertEquals(recorded.phase(), PhaseType.MAIN1.name());
+        GameResult.TurnState initial = result.turnStates().get(0);
+        assertEquals(initial.boundary(), "START");
+        assertEquals(initial.gameTurn(), 3);
+        assertEquals(initial.activeSeat(), 1);
+        assertEquals(initial.seats().get(0).hand().get(0).cardId(), pongify.getId());
+        assertTrue(initial.seats().get(0).battlefield().get(0).card().token());
+        assertFalse(initial.seats().get(0).battlefield().get(0).potentialManaAbilities().isEmpty());
+        GameResult.TurnState end = result.turnStates().get(1);
+        assertEquals(end.boundary(), "GAME_END");
+        assertTrue(end.seats().get(0).hand().isEmpty());
+        assertTrue(end.seats().get(1).graveyard().stream().anyMatch(card -> card.cardId() == bear.getId()));
     }
 
     @Test
