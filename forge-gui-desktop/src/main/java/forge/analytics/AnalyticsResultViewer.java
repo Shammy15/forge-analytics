@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
 
@@ -47,7 +48,7 @@ final class AnalyticsResultViewer {
         }
     }
 
-    static JPanel build(GameResult result, int seat, JButton watch,
+    static JPanel build(GameResult result, int seat, JButton watch, Consumer<KeyPlay> playReplay,
                         IntConsumer watchTurn, BiConsumer<JButton, Integer> buildReplay, int turn) {
         JPanel panel = new JPanel(new BorderLayout(0, 12));
         panel.setOpaque(false);
@@ -80,10 +81,15 @@ final class AnalyticsResultViewer {
         tabs.addTab("Stats", stats(result));
         tabs.addTab("Turn activity", activity(result, tabs, log, seatChoice, activityTable, watchTurn));
         tabs.addTab("Game log", scroll(log));
+        var plays = KeyPlay.collect(result);
         Runnable refresh = () -> {
             overview.removeAll();
             int selected = seatChoice.getSelectedIndex() + 1;
             AnalyticsOverview view = AnalyticsOverview.game(result, selected);
+            var rows = plays.stream().filter(play -> play.seat() == selected)
+                    .map(play -> new KeyPlays.Row(0, play, () -> selectTurn(tabs, activityTable, play.turn()),
+                            watch.isEnabled() ? () -> playReplay.accept(play) : null)).toList();
+            view.keyPlays(rows, result.turnActivity().isEmpty() || !result.incompleteMetricsReasons().isEmpty() ? 1 : 0);
             overview.add(scroll(view));
             overview.revalidate();
             overview.repaint();

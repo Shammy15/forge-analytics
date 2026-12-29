@@ -20,6 +20,7 @@ final class AnalyticsOverview extends JPanel {
     private final JPanel comparison = card("insets 16 18, fill, wrap 2", "[grow,fill][]");
     private final JPanel breakdown = card("insets 16 18, fill, wrap");
     private final JPanel highlights = card("insets 16 18, fillx, wrap, gapy 8", "[grow,fill]");
+    private final JPanel plays = panel("insets 0, fillx");
 
     AnalyticsOverview() {
         super(new net.miginfocom.swing.MigLayout("insets 12 0 0 0, fillx, wrap 2, gap 14", "[grow 60,fill][grow 40,fill]"));
@@ -28,6 +29,7 @@ final class AnalyticsOverview extends JPanel {
         add(comparison, "grow, h 256!");
         add(breakdown, "grow, h 256!");
         add(highlights, "span, growx");
+        add(plays, "span, growx, wmin 0");
     }
 
     void metric(String title, Object value, SkinColor color) {
@@ -60,6 +62,17 @@ final class AnalyticsOverview extends JPanel {
         var line = label(text, 14, TEXT);
         line.setToolTipText(text);
         highlights.add(line);
+    }
+
+    void keyPlaysLoading() {
+        plays.add(label("Loading Key Plays…", 14, MUTED));
+    }
+
+    void keyPlays(List<KeyPlays.Row> rows, int unavailable) {
+        plays.removeAll();
+        plays.add(new KeyPlays(rows, unavailable), "growx");
+        revalidate();
+        repaint();
     }
 
     private static String count(long value, String noun) {

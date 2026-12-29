@@ -55,7 +55,7 @@ final class CommanderAnalyticsBatch {
     record Game(int lineup, int game, long seed, String replay, long workerMillis, Long engineMillis,
                 String forgeVersion, String javaVersion, Integer winner, Long initialTimeoutMillis,
                 List<String> incompleteMetrics,
-                List<SeatTotals> seats, String error, List<Seat> matchup) {}
+                List<SeatTotals> seats, String error, List<Seat> matchup, List<KeyPlay> keyPlays) {}
 
     record Lineup(int lineup, List<Seat> seats, int completed, int failed, int gamesWithCompleteMetrics,
                   long commanderCasts, long spells, long tokenEntries, long tokenCombatDamage,
@@ -188,10 +188,11 @@ final class CommanderAnalyticsBatch {
             }
             return new Game(job.lineup(), job.game(), job.seed(), directory.relativize(output).toString(),
                     elapsed(started), result.elapsedMillis(), result.forgeVersion(), result.javaVersion(),
-                    result.winningSeat(), initialTimeoutMillis, result.incompleteMetricsReasons(), summarize(result), null, job.seats());
+                    result.winningSeat(), initialTimeoutMillis, result.incompleteMetricsReasons(), summarize(result),
+                    null, job.seats(), KeyPlay.collect(result));
         } catch (IOException e) {
             return new Game(job.lineup(), job.game(), job.seed(), null, elapsed(started),
-                    null, null, null, null, initialTimeoutMillis, List.of(), List.of(), e.getMessage(), job.seats());
+                    null, null, null, null, initialTimeoutMillis, List.of(), List.of(), e.getMessage(), job.seats(), List.of());
         }
     }
 

@@ -118,6 +118,26 @@ public final class ReplayPlayer implements Runnable, IHasForgeLog {
         play(file, gui, true, temporary, target);
     }
 
+    /** Called after a recording's delta and events have been applied on the GUI thread. */
+    public static boolean skipRedraw(final IGuiGame gui, final List<GameEvent> events) {
+        final ReplayPlayer player = active;
+        if (player == null || player.gui != gui || player.target == null) {
+            return false;
+        }
+        if (!player.target.test(gui.getGameView(), events)) {
+            return true;
+        }
+        player.target = null;
+        final GameView view = gui.getGameView();
+        if (view.getPlayerTurn() != null) {
+            gui.updateTurn(view.getPlayerTurn());
+            gui.updatePhase(false);
+        }
+        gui.updateStack();
+        gui.showCombat();
+        return false;
+    }
+
     private static void play(final File file, final IGuiGame gui, final boolean stepping, final boolean temporary,
                              final BiPredicate<GameView, List<GameEvent>> target) throws IOException {
         if (isPlaying()) {
@@ -153,12 +173,11 @@ public final class ReplayPlayer implements Runnable, IHasForgeLog {
                         // The decoder schedules applyDelta on the GUI thread. Wait for that position
                         // before deciding whether to pause or feed another frame.
                         FThreads.invokeInEdtAndWait(() -> {});
-                        if (target != null && !target.test(gui.getGameView(), List.of())) {
+                        if (target != null) {
                             step++;
                             continue;
                         }
                     }
-                    target = null;
                     if (!waitForStep()) {
                         return;
                     }

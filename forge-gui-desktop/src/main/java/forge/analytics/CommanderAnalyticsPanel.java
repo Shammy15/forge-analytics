@@ -424,6 +424,7 @@ public final class CommanderAnalyticsPanel extends JPanel {
         watch.addActionListener(e -> watchGame(path, game, null));
         boolean canBuild = !recorded && !game.turnStates().isEmpty() && game.aiSearchMode() != null;
         return AnalyticsResultViewer.build(game, seat, watch,
+                play -> watchGame(path, game, play.position(game, !Files.isRegularFile(recording))),
                 watch.isEnabled() ? selected -> watchTurn(path, game, selected) : null,
                 canBuild ? (build, selected) -> buildReplay(path, game, watch, build, selected) : null, turn);
     }
@@ -475,7 +476,7 @@ public final class CommanderAnalyticsPanel extends JPanel {
         }.execute();
     }
 
-    private void openBatchGame(Path folder, CommanderAnalyticsBatch.Game game, int seat, boolean watch) {
+    private void openBatchGame(Path folder, CommanderAnalyticsBatch.Game game, int seat, boolean watch, KeyPlay play) {
         if (busy) {
             return;
         }
@@ -486,18 +487,21 @@ public final class CommanderAnalyticsPanel extends JPanel {
         }
         loadGame(path, replay -> {
             if (watch) {
-                watchGame(path, replay, null);
+                watchGame(path, replay, play == null ? null
+                        : play.position(replay, !Files.isRegularFile(AnalyticsCommand.replayPath(path))));
             } else {
                 back.setText("Back to batch");
-                display(gameView(path, replay, seat, 0), "Game " + game.game() + "  •  " + path.getFileName());
+                display(gameView(path, replay, seat, play == null ? 0 : play.turn()), "Game " + game.game() + "  •  " + path.getFileName());
             }
         });
     }
 
     private void showBatch(Path folder, CommanderAnalyticsBatch.Summary summary) {
-        BatchDashboard dashboard = new BatchDashboard(summary,
-                (game, seat) -> openBatchGame(folder, game, seat, false),
-                game -> openBatchGame(folder, game, 1, true));
+        BatchDashboard dashboard = new BatchDashboard(folder, summary,
+                (game, seat) -> openBatchGame(folder, game, seat, false, null),
+                game -> openBatchGame(folder, game, 1, true, null),
+                (game, play) -> openBatchGame(folder, game, play.seat(), false, play),
+                (game, play) -> openBatchGame(folder, game, play.seat(), true, play));
         if (SavedResults.DIRECTORY.equals(folder.toAbsolutePath().normalize().getParent())) {
             saveBatch = null;
             showResult(folder, dashboard);

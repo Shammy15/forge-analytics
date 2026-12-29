@@ -4,6 +4,7 @@ import forge.analytics.CommanderAnalyticsBatch.Game;
 import forge.analytics.CommanderAnalyticsBatch.Lineup;
 import forge.analytics.CommanderAnalyticsBatch.SeatTotals;
 import forge.analytics.CommanderAnalyticsBatch.Summary;
+import forge.analytics.metrics.GameResult;
 
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -11,11 +12,16 @@ import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingWorker;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BiConsumer;
@@ -27,10 +33,15 @@ import static forge.analytics.AnalyticsStyle.*;
 final class BatchDashboard extends JPanel {
     private final Summary summary;
     private final BiConsumer<Game, Integer> openReplay;
+    private final BiConsumer<Game, KeyPlay> openPlay;
+    private final BiConsumer<Game, KeyPlay> watchPlay;
+    private Map<Game, List<KeyPlay>> legacyPlays = Map.of();
+    private boolean loading;
     private final JComboBox<String> lineups = combo(new String[0]);
     private final JComboBox<String> seats = combo(new String[0]);
     private final JTabbedPane tabs = tabs();
     private final JPanel overview = new JPanel(new BorderLayout());
+    private AnalyticsOverview currentOverview;
     private final DefaultTableModel model = new DefaultTableModel(new String[]{
             "Game", "Result", "Winner", "Damage", "Spells", "Draws", "Turns", "Tokens", "Commander casts"
     }, 0) {
@@ -49,11 +60,14 @@ final class BatchDashboard extends JPanel {
     private final javax.swing.JLabel details = label("", 13, MUTED);
     private List<Game> games = List.of();
 
-    BatchDashboard(Summary summary, BiConsumer<Game, Integer> openReplay, Consumer<Game> watch) {
+    BatchDashboard(Path folder, Summary summary, BiConsumer<Game, Integer> openReplay, Consumer<Game> watch,
+                   BiConsumer<Game, KeyPlay> openPlay, BiConsumer<Game, KeyPlay> watchPlay) {
         super(new BorderLayout(0, 12));
         overview.setOpaque(false);
         this.summary = summary;
         this.openReplay = openReplay;
+        this.openPlay = openPlay;
+        this.watchPlay = watchPlay;
         setOpaque(false);
         JPanel filters = panel("insets 0, fillx", "[grow][][]");
         filters.add(label("Batch results", 18, TEXT), "growx");
@@ -75,7 +89,48 @@ final class BatchDashboard extends JPanel {
         add(tabs);
         lineups.addActionListener(e -> selectLineup());
         seats.addActionListener(e -> refresh());
+        loadLegacyPlays(folder);
         selectLineup();
+    }
+
+    private void loadLegacyPlays(Path folder) {
+        List<Game> legacy = summary.games().stream().filter(g -> g.keyPlays() == null && g.replay() != null).toList();
+        if (legacy.isEmpty()) {
+            return;
+        }
+        loading = true;
+        new SwingWorker<Map<Game, List<KeyPlay>>, Void>() {
+            @Override protected Map<Game, List<KeyPlay>> doInBackground() {
+                Map<Game, List<KeyPlay>> plays = new HashMap<>();
+                for (Game game : legacy) {
+                    Path path = folder.resolve(game.replay()).normalize();
+                    if (!path.startsWith(folder)) {
+                        continue;
+                    }
+                    try {
+                        GameResult result = AnalyticsResultViewer.read(path);
+                        if (result.seed() == game.seed() && !result.turnActivity().isEmpty()) {
+                            plays.put(game, KeyPlay.collect(result));
+                        }
+                    } catch (IOException ignored) {
+                        // The summary still works if an older game file is missing.
+                    }
+                }
+                return plays;
+            }
+
+            @Override protected void done() {
+                loading = false;
+                try {
+                    legacyPlays = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException ignored) {
+                    // Leave the unavailable count visible.
+                }
+                refreshPlays();
+            }
+        }.execute();
     }
 
     private void selectLineup() {
@@ -241,12 +296,44 @@ final class BatchDashboard extends JPanel {
                     + "  •  " + recorded.stream().mapToLong(SeatTotals::tokenCombatDamage).sum() + " token combat damage");
         }
         overview.removeAll();
+        currentOverview = view;
         overview.add(scroll(view));
+        refreshPlays();
         overview.revalidate();
         overview.repaint();
         if (!games.isEmpty()) {
             table.setRowSelectionInterval(0, 0);
         }
+    }
+
+    private void refreshPlays() {
+        if (currentOverview == null) {
+            return;
+        }
+        if (loading) {
+            currentOverview.keyPlaysLoading();
+            return;
+        }
+        int selected = seats.getSelectedIndex() + 1;
+        int unavailable = 0;
+        List<KeyPlays.Row> rows = new ArrayList<>();
+        for (Game game : games) {
+            if (game.replay() == null || !game.incompleteMetrics().isEmpty()) {
+                continue;
+            }
+            List<KeyPlay> plays = game.keyPlays() == null ? legacyPlays.get(game) : game.keyPlays();
+            if (plays == null) {
+                unavailable++;
+                continue;
+            }
+            for (KeyPlay play : plays) {
+                if (play.seat() == selected) {
+                    rows.add(new KeyPlays.Row(game.game(), play, () -> openPlay.accept(game, play),
+                            () -> watchPlay.accept(game, play)));
+                }
+            }
+        }
+        currentOverview.keyPlays(rows, unavailable);
     }
 
     private static String average(List<SeatTotals> seats, ToLongFunction<SeatTotals> metric) {
