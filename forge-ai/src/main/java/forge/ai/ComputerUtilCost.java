@@ -259,6 +259,9 @@ public class ComputerUtilCost {
         }
 
         CardCollection hand = new CardCollection(ai.getCardsIn(ZoneType.Hand));
+        if (ExilePlayAi.isDiscardForExilePlay(sa)) {
+            return ExilePlayAi.chooseDiscard(ai, sa, hand) != null;
+        }
 
         for (final CostPart part : cost.getCostParts()) {
             if (part instanceof CostDiscard disc) {

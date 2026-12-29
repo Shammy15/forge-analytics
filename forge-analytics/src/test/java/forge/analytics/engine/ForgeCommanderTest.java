@@ -664,6 +664,111 @@ public class ForgeCommanderTest {
     }
 
     @Test
+    public void spendsExilePermissionBeforeEquivalentHandPlays() {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        putCard(pilot, "Mountain", ZoneType.Battlefield);
+        putCard(pilot, "Mountain", ZoneType.Battlefield);
+        Card resolve = putCard(pilot, "Wrenn's Resolve", ZoneType.Hand);
+        Card signet = putCard(pilot, "Boros Signet", ZoneType.Library);
+        Card land = putCard(pilot, "Mountain", ZoneType.Library);
+        fixture.beginTurn(0, 5);
+        assertTrue(forge.ai.ComputerUtil.playStack(resolve.getFirstSpellAbility().copy(pilot), pilot, fixture.game));
+        fixture.game.getStack().resolveStack();
+        fixture.game.getAction().checkStaticAbilities();
+        putCard(pilot, "Mountain", ZoneType.Hand);
+        putCard(pilot, "Cait Sith, Fortune Teller", ZoneType.Hand);
+        putCard(pilot, "Sol Ring", ZoneType.Exile);
+        fixture.beginTurn(0, 9);
+        SpellAbility landPlay = pilot.getController().chooseSpellAbilityToPlay().get(0);
+        assertEquals(landPlay.getHostCard(), land);
+        pilot.playLand(land, landPlay);
+        fixture.game.getPhaseHandler().devModeSet(PhaseType.MAIN2, pilot, 9);
+        for (Card mountain : pilot.getLandsInPlay()) {
+            mountain.setTapped(false);
+        }
+        SpellAbility chosen = pilot.getController().chooseSpellAbilityToPlay().get(0);
+        assertEquals(chosen.getHostCard(), signet);
+        assertTrue(forge.ai.ComputerUtil.playStack(chosen, pilot, fixture.game));
+    }
+
+    @Test
+    public void castsVariableExileDrawBeforeOwnTurn() {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        for (int i = 0; i < 4; i++) {
+            putCard(pilot, "Mountain", ZoneType.Battlefield);
+        }
+        Card commune = putCard(pilot, "Commune with Lava", ZoneType.Hand);
+        putCard(pilot, "Boros Signet", ZoneType.Library);
+        putCard(pilot, "Mountain", ZoneType.Library);
+        fixture.game.getPhaseHandler().devModeSet(PhaseType.END_OF_TURN, fixture.player(3), 8);
+        SpellAbility chosen = pilot.getController().chooseSpellAbilityToPlay().get(0);
+        assertEquals(chosen.getHostCard(), commune);
+        assertTrue(forge.ai.ComputerUtil.playStack(chosen, pilot, fixture.game));
+        fixture.game.getStack().resolveStack();
+        assertEquals(pilot.getCardsIn(ZoneType.Exile).size(), 2);
+    }
+
+    @Test
+    public void prioritizesUpkeepExileAccessWithAnExilePayoff() {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        pilot.addCommander(putCard(pilot, "Fire Lord Zuko", ZoneType.Command));
+        for (String land : List.of("Mountain", "Mountain", "Plains", "Swamp")) {
+            putCard(pilot, land, ZoneType.Battlefield);
+        }
+        Card wasteland = putCard(pilot, "Wild Wasteland", ZoneType.Hand);
+        putCard(pilot, "Cait Sith, Fortune Teller", ZoneType.Hand);
+        fixture.game.getPhaseHandler().devModeSet(PhaseType.MAIN1, pilot, 13);
+        var plays = pilot.getController().chooseSpellAbilityToPlay();
+        assertEquals(plays.get(0).getHostCard(), wasteland);
+        assertTrue(forge.ai.ComputerUtil.playStack(plays.get(0), pilot, fixture.game));
+        fixture.game.getStack().resolveStack();
+        assertTrue(fixture.game.getCardState(wasteland).isInPlay());
+    }
+
+    @Test
+    public void discardsAnUncastableSpellForExileAccessButKeepsTheOnlyLand() {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        putCard(pilot, "Party Thrasher", ZoneType.Battlefield);
+        putCard(pilot, "Mountain", ZoneType.Battlefield);
+        putCard(pilot, "Mountain", ZoneType.Battlefield);
+        Card smaug = putCard(pilot, "Smaug, Wicked Worm", ZoneType.Hand);
+        Card wasteland = putCard(pilot, "Wild Wasteland", ZoneType.Hand);
+        putCard(pilot, "Commune with Lava", ZoneType.Hand);
+        putCard(pilot, "Wrenn's Resolve", ZoneType.Library);
+        putCard(pilot, "Mountain", ZoneType.Library);
+        fixture.beginTurn(0, 17);
+        fixture.game.getAction().checkStaticAbilities();
+        fixture.game.getTriggerHandler().resetActiveTriggers();
+        fixture.game.getTriggerHandler().runTrigger(TriggerType.Phase, AbilityKey.mapFromPlayer(pilot), false);
+        fixture.game.getStack().addAllTriggeredAbilitiesToStack();
+        fixture.game.getStack().resolveStack();
+        assertTrue(fixture.game.getCardState(smaug).isInZone(ZoneType.Graveyard));
+        assertTrue(fixture.game.getCardState(wasteland).isInZone(ZoneType.Hand));
+        assertEquals(pilot.getCardsIn(ZoneType.Exile).size(), 2);
+
+        Fixture guarded = new Fixture();
+        Player other = guarded.player(0);
+        putCard(other, "Party Thrasher", ZoneType.Battlefield);
+        putCard(other, "Mountain", ZoneType.Battlefield);
+        putCard(other, "Mountain", ZoneType.Battlefield);
+        putCard(other, "Plains", ZoneType.Hand);
+        putCard(other, "Swords to Plowshares", ZoneType.Hand);
+        putCard(other, "Wrenn's Resolve", ZoneType.Library);
+        putCard(other, "Mountain", ZoneType.Library);
+        guarded.beginTurn(0, 9);
+        guarded.game.getTriggerHandler().resetActiveTriggers();
+        guarded.game.getTriggerHandler().runTrigger(TriggerType.Phase, AbilityKey.mapFromPlayer(other), false);
+        guarded.game.getStack().addAllTriggeredAbilitiesToStack();
+        guarded.game.getStack().resolveStack();
+        assertEquals(other.getCardsIn(ZoneType.Hand).size(), 2);
+        assertTrue(other.getCardsIn(ZoneType.Exile).isEmpty());
+    }
+
+    @Test
     public void previewsTheGraveyardDiscountWithoutACommanderPreference() {
         Fixture fixture = new Fixture();
         Player pilot = fixture.player(0);
