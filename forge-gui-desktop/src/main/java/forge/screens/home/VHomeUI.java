@@ -152,6 +152,7 @@ public enum VHomeUI implements IVTopLevelUI {
 
         allSubmenus.add(VSubmenuRogueStart.SINGLETON_INSTANCE);
         allSubmenus.add(VSubmenuRogueMap.SINGLETON_INSTANCE);
+        allSubmenus.add(VSubmenuAnalytics.SINGLETON_INSTANCE);
 
         allSubmenus.add(VSubmenuPuzzleSolve.SINGLETON_INSTANCE);
         allSubmenus.add(VSubmenuPuzzleCreate.SINGLETON_INSTANCE);
@@ -173,13 +174,21 @@ public enum VHomeUI implements IVTopLevelUI {
 
         // For each item: Add to its group, and add to the card layout in right panel.
         for (final IVSubmenu<? extends ICDoc> item : allSubmenus) {
-            allSubmenuLabels.put(item.getItemEnum(), new LblMenuItem(item));
+            boolean direct = item.getGroupEnum() == EMenuGroup.ANALYTICS;
+            allSubmenuLabels.put(item.getItemEnum(), new LblMenuItem(item, direct));
+            if (direct) {
+                continue;
+            }
             allGroupPanels.get(item.getGroupEnum()).add(
                     allSubmenuLabels.get(item.getItemEnum()), "w 100%!, h 30px!, gap 0 0 1px 1px");
         }
 
         // For each group: add its title, then its panel, then "click" if necessary.
         for (final EMenuGroup e : allGroupPanels.keySet()) {
+            if (e == EMenuGroup.ANALYTICS) {
+                pnlSubmenus.add(allSubmenuLabels.get(EDocID.HOME_ANALYTICS), "w 100%!, h 30px!, gap 0 0 3px 3px");
+                continue;
+            }
             allGroupLabels.put(e, new LblGroup(e));
             pnlSubmenus.add(allGroupLabels.get(e), "w 100%!, h 30px!, gap 0 0 3px 3px");
             pnlSubmenus.add(allGroupPanels.get(e), "w 100%!, gap 0 0 0 0");

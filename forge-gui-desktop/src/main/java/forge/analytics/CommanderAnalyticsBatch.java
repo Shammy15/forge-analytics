@@ -69,11 +69,14 @@ final class CommanderAnalyticsBatch {
         try (var reader = Files.newBufferedReader(path)) {
             Summary summary = JSON.fromJson(reader, Summary.class);
             if (summary == null || (summary.batchSchemaVersion() < 1 || summary.batchSchemaVersion() > 3) || summary.lineups() == null
-                    || summary.games() == null) {
+                    || summary.games() == null || summary.lineups().isEmpty()
+                    || summary.lineups().stream().anyMatch(l -> l == null || l.seats() == null || l.seats().isEmpty())
+                    || summary.games().stream().anyMatch(g -> g == null || g.seats() == null
+                            || g.incompleteMetrics() == null)) {
                 throw new IOException("Choose a supported Commander batch summary.");
             }
             return summary;
-        } catch (JsonParseException e) {
+        } catch (JsonParseException | NullPointerException e) {
             throw new IOException("The file is not a valid Commander batch summary.", e);
         }
     }
@@ -169,14 +172,14 @@ final class CommanderAnalyticsBatch {
         Long initialTimeoutMillis = null;
         try {
             try {
-                CommanderAnalyticsDialog.runWorker(args);
-            } catch (CommanderAnalyticsDialog.WorkerFailure failure) {
+                AnalyticsWorker.runWorker(args);
+            } catch (AnalyticsWorker.WorkerFailure failure) {
                 if (!failure.timedOut()) {
                     throw failure;
                 }
                 initialTimeoutMillis = elapsed(started);
                 args.addAll(List.of("--game-timeout-seconds", "360"));
-                CommanderAnalyticsDialog.runWorker(args, 8);
+                AnalyticsWorker.runWorker(args, 8);
             }
             GameResult result = AnalyticsResultViewer.read(output);
             if (result.seed() != job.seed() || result.schemaVersion() != GameResult.CURRENT_SCHEMA_VERSION

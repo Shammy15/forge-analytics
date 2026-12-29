@@ -45,8 +45,11 @@ public enum CHomeUI implements ICDoc, IMenuProvider {
 
         currentDocID = id0;
         VHomeUI.SINGLETON_INSTANCE.setSidebarVisible(id0 != EDocID.HOME_ROGUEMAP);
-        FScreen.HOME_SCREEN.setTabCaption(Localizer.getInstance().getMessage(
-                id0 == EDocID.HOME_ROGUEMAP ? "lblRogueCommander" : "lblHomeWithSpaces"));
+        FScreen.HOME_SCREEN.setTabCaption(Localizer.getInstance().getMessage(switch (id0) {
+            case HOME_ROGUEMAP -> "lblRogueCommander";
+            case HOME_ANALYTICS -> "lblAnalytics";
+            default -> "lblHomeWithSpaces";
+        }));
 
         if (previousDoc != null) {
             if (!previousDoc.equals(id0.getDoc().getLayoutControl())) {
