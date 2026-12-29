@@ -664,6 +664,98 @@ public class ForgeCommanderTest {
     }
 
     @Test
+    public void savesManaForCombatExileUnlessEquipmentEnablesTheAttack() {
+        for (String engine : List.of("Cait Sith, Fortune Teller", "Laelia, the Blade Reforged")) {
+            Fixture fixture = new Fixture();
+            Player pilot = fixture.player(0);
+            putCard(pilot, engine, ZoneType.Battlefield).setSickness(false);
+            Card boots = putCard(pilot, "Swiftfoot Boots", ZoneType.Battlefield);
+            putCard(pilot, "Mountain", ZoneType.Battlefield);
+            putCard(pilot, "Mountain", ZoneType.Battlefield);
+            putCard(pilot, "Boros Signet", ZoneType.Library);
+            fixture.beginTurn(0, 13);
+            var plays = pilot.getController().chooseSpellAbilityToPlay();
+            assertTrue(plays == null || plays.isEmpty(), engine);
+            putCard(pilot, "Mountain", ZoneType.Battlefield);
+            assertEquals(pilot.getController().chooseSpellAbilityToPlay().get(0).getHostCard(), boots);
+        }
+
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        putCard(pilot, "Cait Sith, Fortune Teller", ZoneType.Battlefield).setSickness(true);
+        Card boots = putCard(pilot, "Swiftfoot Boots", ZoneType.Battlefield);
+        putCard(pilot, "Mountain", ZoneType.Battlefield);
+        putCard(pilot, "Mountain", ZoneType.Battlefield);
+        fixture.beginTurn(0, 13);
+        assertEquals(pilot.getController().chooseSpellAbilityToPlay().get(0).getHostCard(), boots);
+    }
+
+    @Test
+    public void waitsForCombatDamageToDiscountExileAccess() {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        putCard(pilot, "Laelia, the Blade Reforged", ZoneType.Battlefield);
+        for (int i = 0; i < 7; i++) {
+            putCard(pilot, "Mountain", ZoneType.Battlefield);
+        }
+        Card insight = putCard(pilot, "Bloodsoaked Insight", ZoneType.Hand);
+        for (int i = 1; i <= 3; i++) {
+            putCard(fixture.player(i), "Mountain", ZoneType.Library);
+        }
+        fixture.beginTurn(0, 17);
+        pilot.setLandsPlayedThisTurn(1);
+        var plays = pilot.getController().chooseSpellAbilityToPlay();
+        assertTrue(plays == null || plays.isEmpty());
+        fixture.player(1).setLifeLostThisTurn(6);
+        fixture.game.getPhaseHandler().devModeSet(PhaseType.MAIN2, pilot, 17);
+        SpellAbility cast = pilot.getController().chooseSpellAbilityToPlay().get(0);
+        assertEquals(cast.getHostCard(), insight);
+        assertTrue(forge.ai.ComputerUtil.playStack(cast, pilot, fixture.game));
+        assertEquals(cast.getTotalManaSpent(), 2);
+    }
+
+    @Test
+    public void spreadsAttacksForExileAccessButPreservesLethalDamage() {
+        for (boolean lethal : List.of(false, true)) {
+            Fixture fixture = new Fixture();
+            Player pilot = fixture.player(0);
+            for (String creature : List.of("Commander Liara Portyr", "Selfless Spirit", "Dauthi Voidwalker")) {
+                putCard(pilot, creature, ZoneType.Battlefield).setSickness(false);
+            }
+            if (lethal) {
+                for (int i = 1; i <= 3; i++) {
+                    fixture.player(i).setLife(9, null);
+                }
+            }
+            fixture.game.getPhaseHandler().devModeSet(PhaseType.COMBAT_DECLARE_ATTACKERS, pilot, 13);
+            Combat combat = new Combat(pilot);
+            fixture.game.getPhaseHandler().setCombat(combat);
+            ((PlayerControllerAi) pilot.getController()).getAi().declareAttackers(pilot, combat);
+            assertTrue(forge.game.combat.CombatUtil.validateAttackers(combat));
+            assertEquals(combat.getAttackers().size(), 3);
+            assertEquals(combat.getAttackersAndDefenders().values().stream().distinct().count(), lethal ? 1L : 3L);
+        }
+    }
+
+    @Test
+    public void splitsExileAttacksAcrossSurvivableBlockers() {
+        Fixture fixture = new Fixture();
+        Player pilot = fixture.player(0);
+        for (String creature : List.of("Commander Liara Portyr", "Grizzly Bears", "Grizzly Bears")) {
+            putCard(pilot, creature, ZoneType.Battlefield).setSickness(false);
+        }
+        for (int i = 1; i <= 3; i++) {
+            putCard(fixture.player(i), "Llanowar Elves", ZoneType.Battlefield);
+        }
+        fixture.game.getPhaseHandler().devModeSet(PhaseType.COMBAT_DECLARE_ATTACKERS, pilot, 13);
+        Combat combat = new Combat(pilot);
+        fixture.game.getPhaseHandler().setCombat(combat);
+        ((PlayerControllerAi) pilot.getController()).getAi().declareAttackers(pilot, combat);
+        assertTrue(forge.game.combat.CombatUtil.validateAttackers(combat));
+        assertEquals(combat.getAttackersAndDefenders().values().stream().distinct().count(), 3L);
+    }
+
+    @Test
     public void spendsExilePermissionBeforeEquivalentHandPlays() {
         Fixture fixture = new Fixture();
         Player pilot = fixture.player(0);

@@ -1106,6 +1106,11 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        if (ExileCombatAi.waitForCombat(player, sa)) {
+            sa.resetTargets();
+            return AiPlayDecision.WaitForMain2;
+        }
+
         // check if enough left (pass memory indirectly because we don't want to include those)
         Set<Card> tappedForMana = AiCardMemory.getMemorySet(player, MemorySet.PAYS_TAP_COST);
         if (tappedForMana != null && !tappedForMana.isEmpty() &&
@@ -1989,6 +1994,7 @@ public class AiController {
             GroupAttackAi.consider(attacker, combat);
             refineAttackWithFlatMonteCarlo(attacker, combat);
             restoreCommittedAttackers(combat, committed);
+            ExileCombatAi.spreadAttack(attacker, combat, aiAtk, this);
         } catch (AITimeoutTracker.Expired e) {
             // out of time: attack with what was decided so far; the validity check below repairs an illegal declaration
         } finally {
