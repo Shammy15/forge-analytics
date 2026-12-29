@@ -19,7 +19,7 @@ public final class AnalyticsCommand {
               --target-deck <.dck or .txt> --opponent-deck <.dck or .txt>
               --opponent-deck <.dck or .txt> --opponent-deck <.dck or .txt>
               [--target-seat <1-4>] [--target-profile <name>] [--opponent-profile <name> ...]
-              [--ai-search <heuristic or flat-monte-carlo>]
+              [--ai-search <heuristic or flat-monte-carlo>] [--game-timeout-seconds <1-360>]
             Repeat --opponent-profile three times to set profiles in opponent order.
             Defaults: target seat 1, Default AI for every seat, heuristic search.
             """;
@@ -41,7 +41,7 @@ public final class AnalyticsCommand {
             System.err.println(USAGE);
             return 2;
         } catch (TimeoutException e) {
-            System.err.println("Commander game exceeded the 120-second deadline.");
+            System.err.println("Commander game exceeded its deadline.");
             return 124;
         } catch (Exception e) {
             e.printStackTrace(System.err);
@@ -58,7 +58,7 @@ public final class AnalyticsCommand {
 
         ForgeCommander commander = new ForgeCommander(game.assets());
         initializeForge.accept(game.assets());
-        GameResult result = commander.play(game.seed(), game.targetSeat(), game.seats(), game.searchMode());
+        GameResult result = commander.play(game.seed(), game.targetSeat(), game.seats(), game.searchMode(), game.timeoutSeconds());
         writeResult(output, result);
         System.out.println("Game result written to " + output);
     }
