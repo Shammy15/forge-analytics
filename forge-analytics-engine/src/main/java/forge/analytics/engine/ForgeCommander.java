@@ -9,6 +9,7 @@ import forge.game.GameRules;
 import forge.game.GameType;
 import forge.game.Match;
 import forge.game.player.RegisteredPlayer;
+import forge.gamemodes.replay.ReplaySession;
 import forge.util.BuildInfo;
 import forge.util.MyRandom;
 import forge.util.TimeLimitedCodeBlock;
@@ -45,6 +46,11 @@ public final class ForgeCommander {
 
     public GameResult play(long seed, int focusSeat, List<SeatInput> inputs, AiSearchMode searchMode,
                            int timeoutSeconds) throws Exception {
+        return play(seed, focusSeat, inputs, searchMode, timeoutSeconds, null);
+    }
+
+    public GameResult play(long seed, int focusSeat, List<SeatInput> inputs, AiSearchMode searchMode,
+                           int timeoutSeconds, Path recording) throws Exception {
         if (inputs.size() != 4 || focusSeat < 1 || focusSeat > 4) {
             throw new IllegalArgumentException("A Commander game requires four seats and a valid focus seat.");
         }
@@ -74,12 +80,31 @@ public final class ForgeCommander {
         MyRandom.setRandom(new Random(seed));
         Game game = match.createGame();
         searchMode.configure(game);
-        game.setNoGUIUser();
+        if (recording == null) {
+            game.setNoGUIUser();
+        }
         ForgeGameMetrics metrics = new ForgeGameMetrics(game, metadata);
         game.subscribeToEvents(metrics);
 
         long started = System.nanoTime();
-        TimeLimitedCodeBlock.runWithTimeout(() -> match.startGame(game), timeoutSeconds, TimeUnit.SECONDS);
+        TimeLimitedCodeBlock.runWithTimeout(() -> {
+            if (recording == null) {
+                match.startGame(game);
+                return null;
+            }
+            ReplaySession replay = ReplaySession.beginSimulation(game, focusSeat, recording.toFile());
+            try {
+                match.startGame(game);
+                replay.finish();
+                if (replay.hasFailed()) {
+                    Files.deleteIfExists(recording);
+                }
+            } catch (RuntimeException e) {
+                replay.abort();
+                throw e;
+            }
+            return null;
+        }, timeoutSeconds, TimeUnit.SECONDS);
         long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
         return metrics.result(seed, focusSeat, BuildInfo.getVersionString(), assets, elapsed, searchMode);
     }

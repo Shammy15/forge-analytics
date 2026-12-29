@@ -1,6 +1,7 @@
 package forge.gamemodes.net.client;
 
 import forge.game.GameView;
+import forge.game.event.GameEvent;
 import forge.game.player.PlayerView;
 import forge.gamemodes.match.AbstractGuiGame;
 import forge.gamemodes.net.CompatibleObjectDecoder;
@@ -19,6 +20,8 @@ import io.netty.handler.codec.serialization.ClassResolvers;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.List;
+import java.util.function.BiPredicate;
 
 /**
  * Plays a recorded game on a match screen.
@@ -43,18 +46,26 @@ public final class ReplayPlayer implements Runnable, IHasForgeLog {
     private final ReplayClient client;
     private final EmbeddedChannel channel;
     private final Object lock = new Object();
+    private final boolean stepping;
+    private final File temporary;
+    private volatile BiPredicate<GameView, List<GameEvent>> target;
+    private boolean advance;
+    private int step;
+    private boolean delta;
 
     private boolean paused;
-    private boolean stopped;
+    private volatile boolean stopped;
     private boolean finished;
     private int speedIndex;
     private volatile boolean controlsShown;
     /** Set once the first batch of game events has gone through: the opening position is on screen. */
     private volatile boolean setupDone;
 
-    private ReplayPlayer(final ReplayReader reader0, final IGuiGame gui0) {
+    private ReplayPlayer(final ReplayReader reader0, final IGuiGame gui0, final boolean stepping0, final File temporary0) {
         reader = reader0;
         gui = gui0;
+        stepping = stepping0;
+        temporary = temporary0;
         client = new ReplayClient(reader0.getTitle(), gui0, this);
         channel = new EmbeddedChannel(new CompatibleObjectDecoder(MAX_FRAME_BYTES, ClassResolvers.cacheDisabled(null)));
         // added after the channel is live, so the handler's "connected" step (which logs in to a server) never runs
@@ -63,6 +74,7 @@ public final class ReplayPlayer implements Runnable, IHasForgeLog {
             public void channelRead(final ChannelHandlerContext ctx, final Object msg) {
                 if (msg instanceof GuiGameEvent e && e.getMethod() == ProtocolMethod.applyDelta) {
                     setupDone = true;
+                    delta = true;
                 }
                 ctx.fireChannelRead(msg);
             }
@@ -89,10 +101,31 @@ public final class ReplayPlayer implements Runnable, IHasForgeLog {
         return active != null;
     }
 
+    /** Turn snapshots have no library or exile contents. */
+    public static boolean isTurnReplay(final IGuiGame gui) {
+        final ReplayPlayer player = active;
+        return player != null && player.gui == gui && player.temporary != null;
+    }
+
     /** Starts playing {@code file} on {@code gui}, a fresh match GUI. Returns as soon as playback has started. */
     public static void play(final File file, final IGuiGame gui) throws IOException {
+        play(file, gui, false, false, null);
+    }
+
+    /** Start at the first recorded position. Each click advances one complete game-event batch. */
+    public static void stepThrough(final File file, final IGuiGame gui, final boolean temporary,
+                                   final BiPredicate<GameView, List<GameEvent>> target) throws IOException {
+        play(file, gui, true, temporary, target);
+    }
+
+    private static void play(final File file, final IGuiGame gui, final boolean stepping, final boolean temporary,
+                             final BiPredicate<GameView, List<GameEvent>> target) throws IOException {
+        if (isPlaying()) {
+            throw new IOException("Close the current replay first.");
+        }
         final ReplayReader reader = ReplayReader.open(file);
-        final ReplayPlayer player = new ReplayPlayer(reader, gui);
+        final ReplayPlayer player = new ReplayPlayer(reader, gui, stepping, temporary ? file : null);
+        player.target = target;
         active = player;
         final Thread t = new Thread(player, "Forge-Replay");
         t.setDaemon(true);
@@ -103,16 +136,39 @@ public final class ReplayPlayer implements Runnable, IHasForgeLog {
     public void run() {
         int lastMs = 0;
         try {
-            while (reader.next()) {
+            boolean hasFrame = reader.next();
+            while (hasFrame && !stopped) {
                 // The game start is not paced: the opening position (hands, board) appears right away, not after
                 // however long the player took to keep their hand.
                 final int gap = setupDone ? Math.min(Math.max(reader.getTimeMs() - lastMs, 0), MAX_GAP_MS) : 0;
                 lastMs = reader.getTimeMs();
-                if (!pause(gap)) {
+                if (!stepping && !pause(gap)) {
                     return;
                 }
+                delta = false;
                 feed(reader.getPayload());
-                showControlsOnce();
+                hasFrame = reader.next();
+                if (stepping && delta && hasFrame) {
+                    if (target != null) {
+                        // The decoder schedules applyDelta on the GUI thread. Wait for that position
+                        // before deciding whether to pause or feed another frame.
+                        FThreads.invokeInEdtAndWait(() -> {});
+                        if (target != null && !target.test(gui.getGameView(), List.of())) {
+                            step++;
+                            continue;
+                        }
+                    }
+                    target = null;
+                    if (!waitForStep()) {
+                        return;
+                    }
+                } else if (!stepping) {
+                    showControlsOnce();
+                }
+            }
+            if (!setupDone) {
+                stop(false);
+                return;
             }
             synchronized (lock) {
                 finished = true;
@@ -121,6 +177,24 @@ public final class ReplayPlayer implements Runnable, IHasForgeLog {
         } catch (final RuntimeException e) {
             netLog.error(e, "Replay stopped");
             stop(true);
+        }
+    }
+
+    private boolean waitForStep() {
+        synchronized (lock) {
+            step++;
+            controlsShown = true;
+            updateControls();
+            while (!stopped && !advance) {
+                try {
+                    lock.wait();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+            advance = false;
+            return !stopped;
         }
     }
 
@@ -162,6 +236,19 @@ public final class ReplayPlayer implements Runnable, IHasForgeLog {
 
     /** A button on the match screen was pressed; called from the UI thread. */
     void onControl(final ProtocolMethod method) {
+        if (stepping && method == ProtocolMethod.selectButtonOk) {
+            synchronized (lock) {
+                if (!finished) {
+                    advance = true;
+                    lock.notifyAll();
+                    return;
+                }
+            }
+        }
+        if (stepping) {
+            stop(true);
+            return;
+        }
         switch (method) {
             case selectButtonOk:
                 synchronized (lock) {
@@ -204,6 +291,9 @@ public final class ReplayPlayer implements Runnable, IHasForgeLog {
             // nothing useful left to do
         }
         channel.close();
+        if (temporary != null && !temporary.delete()) {
+            temporary.deleteOnExit();
+        }
         if (closeScreen) {
             FThreads.invokeInEdtNowOrLater(gui::afterGameEnd);
         }
@@ -240,6 +330,11 @@ public final class ReplayPlayer implements Runnable, IHasForgeLog {
                 ok = "Close";
                 cancel = "";
                 cancelEnabled = false;
+            } else if (stepping) {
+                message = temporary == null ? "Replay  •  Step " + step : "Turn snapshots";
+                ok = temporary == null ? "Next step" : "Next turn";
+                cancel = "Close";
+                cancelEnabled = true;
             } else {
                 message = (paused ? "Replay paused." : "Replaying") + " Speed " + SPEEDS[speedIndex] + "x.";
                 ok = paused ? "Resume" : "Pause";
@@ -247,12 +342,25 @@ public final class ReplayPlayer implements Runnable, IHasForgeLog {
                 cancelEnabled = true;
             }
         }
-        final PlayerView who = viewer();
-        if (who == null) {
-            return;
-        }
         FThreads.invokeInEdtNowOrLater(() -> {
-            gui.showPromptMessage(who, message);
+            final PlayerView who = viewer();
+            if (who == null || stopped) {
+                return;
+            }
+            String prompt = message;
+            if (stepping && gui instanceof AbstractGuiGame match && match.getGameView() != null) {
+                GameView view = match.getGameView();
+                String player = view.getPlayerTurn() == null ? "" : "  •  " + view.getPlayerTurn().getName();
+                String phase = view.getPhase() == null ? "" : "  •  " + view.getPhase().nameForUi;
+                if (temporary != null) {
+                    phase = "Close".equals(ok) ? "  •  Game end" : "  •  Start of turn";
+                }
+                prompt = message + "\nTurn " + view.getTurn() + player + phase;
+                if ("Close".equals(ok) && view.getWinningPlayerName() != null) {
+                    prompt += "\n" + view.getWinningPlayerName() + " won";
+                }
+            }
+            gui.showPromptMessage(who, prompt);
             gui.updateButtons(who, ok, cancel, true, cancelEnabled, true);
         });
     }

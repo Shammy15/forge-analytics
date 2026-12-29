@@ -137,6 +137,14 @@ public class PlayerDetailsPanel extends JPanel {
         extraLabel.onContentUpdate();
     }
 
+    public void showUnavailableZones() {
+        for (ZoneType zone : List.of(ZoneType.Library, ZoneType.Exile)) {
+            DetailLabelZone label = zoneLabels.get(zone);
+            label.setText("?");
+            label.setToolTipText("This zone was not recorded in the turn snapshot.");
+        }
+    }
+
     /**
      * Handles observer update of the mana pool.
      */

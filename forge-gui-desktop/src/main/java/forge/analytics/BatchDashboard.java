@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.ToLongFunction;
 
 import static forge.analytics.AnalyticsStyle.*;
@@ -44,10 +45,11 @@ final class BatchDashboard extends JPanel {
     };
     private final JTable table = table(model);
     private final JButton detailsButton = button("Game details", false);
+    private final JButton replay = button("Watch replay", true);
     private final javax.swing.JLabel details = label("", 13, MUTED);
     private List<Game> games = List.of();
 
-    BatchDashboard(Summary summary, BiConsumer<Game, Integer> openReplay) {
+    BatchDashboard(Summary summary, BiConsumer<Game, Integer> openReplay, Consumer<Game> watch) {
         super(new BorderLayout(0, 12));
         overview.setOpaque(false);
         this.summary = summary;
@@ -69,7 +71,7 @@ final class BatchDashboard extends JPanel {
         }
         add(filters, BorderLayout.NORTH);
         tabs.addTab("Overview", overview);
-        tabs.addTab("Games", gamesPanel());
+        tabs.addTab("Games", gamesPanel(watch));
         add(tabs);
         lineups.addActionListener(e -> selectLineup());
         seats.addActionListener(e -> refresh());
@@ -88,7 +90,7 @@ final class BatchDashboard extends JPanel {
 
     }
 
-    private JPanel gamesPanel() {
+    private JPanel gamesPanel(Consumer<Game> watch) {
         JPanel panel = new JPanel(new BorderLayout(0, 10));
         panel.setOpaque(false);
 
@@ -100,16 +102,19 @@ final class BatchDashboard extends JPanel {
         table.getSelectionModel().addListSelectionListener(e -> updateSelection());
         table.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent event) {
-                if (event.getClickCount() == 2 && detailsButton.isEnabled()) {
+                if (event.getClickCount() == 2 && replay.isEnabled()) {
                     detailsButton.doClick();
                 }
             }
         });
+        replay.setEnabled(false);
         detailsButton.setEnabled(false);
         detailsButton.addActionListener(e -> openReplay.accept(selectedGame(), seats.getSelectedIndex() + 1));
+        replay.addActionListener(e -> watch.accept(selectedGame()));
         JPanel actions = panel("insets 0, fillx", "[grow,fill][]");
         actions.add(details, "wmin 0");
         actions.add(detailsButton, "w 140!, h 32!");
+        actions.add(replay, "w 150!, h 32!");
         panel.add(scroll(table));
         panel.add(actions, BorderLayout.SOUTH);
         return panel;
@@ -122,7 +127,8 @@ final class BatchDashboard extends JPanel {
 
     private void updateSelection() {
         Game game = selectedGame();
-        detailsButton.setEnabled(game != null && game.replay() != null);
+        replay.setEnabled(game != null && game.replay() != null);
+        detailsButton.setEnabled(replay.isEnabled());
         String text = "Select a game to see the matchup.";
         if (game != null) {
             if (game.error() != null) {

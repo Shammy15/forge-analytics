@@ -20,7 +20,8 @@ public final class AnalyticsWorker {
     private AnalyticsWorker() {}
 
     public static void main(String[] args) {
-        System.exit(AnalyticsCommand.run(args, AnalyticsWorker::initializeForge));
+        System.exit(AnalyticsCommand.run(args, AnalyticsWorker::initializeForge,
+                Boolean.getBoolean("forge.analytics.recordReplay")));
     }
 
     public static void initializeForge(Path assets) {
@@ -61,7 +62,8 @@ public final class AnalyticsWorker {
             String java = Path.of(System.getProperty("java.home"), "bin",
                     System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java").toString();
             List<String> command = new ArrayList<>(List.of(java, "-Duser.home=" + home,
-                    "-Dforge.analytics.isolatedProfile=true", "-cp", classpath, AnalyticsWorker.class.getName()));
+                    "-Dforge.analytics.isolatedProfile=true", "-Dforge.analytics.recordReplay=true",
+                    "-cp", classpath, AnalyticsWorker.class.getName()));
             command.addAll(args);
             ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
             builder.environment().put("APPDATA", home.toString());

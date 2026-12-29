@@ -8,6 +8,10 @@ import forge.deck.DeckType;
 import forge.deck.io.DeckStorage;
 import forge.deckchooser.FDeckChooser;
 import forge.game.GameType;
+import forge.game.GameView;
+import forge.game.event.GameEvent;
+import forge.gamemodes.net.client.ReplayPlayer;
+import forge.gui.GuiBase;
 import forge.localinstance.properties.ForgeConstants;
 import forge.screens.home.LblHeader;
 import forge.toolbox.FLabel;
@@ -34,6 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 
 import static forge.analytics.AnalyticsStyle.*;
@@ -405,10 +410,72 @@ public final class CommanderAnalyticsPanel extends JPanel {
 
     private void showGame(Path path, GameResult game) {
         saveBatch = null;
-        showResult(path, AnalyticsResultViewer.build(game, game.focusSeat()));
+        showResult(path, gameView(path, game, game.focusSeat(), 0));
     }
 
-    private void openBatchGame(Path folder, CommanderAnalyticsBatch.Game game, int seat) {
+    private JPanel gameView(Path path, GameResult game, int seat, int turn) {
+        Path recording = AnalyticsCommand.replayPath(path);
+        boolean recorded = Files.isRegularFile(recording);
+        JButton watch = button(recorded ? "Watch replay" : "Watch turns", true);
+        watch.setEnabled(recorded || !game.turnStates().isEmpty());
+        watch.setToolTipText(recorded ? "Step through the game from seat " + game.focusSeat()
+                : game.turnStates().isEmpty() ? "This game has no recorded positions."
+                : "Step through saved turn positions on the match screen.");
+        watch.addActionListener(e -> watchGame(path, game, null));
+        boolean canBuild = !recorded && !game.turnStates().isEmpty() && game.aiSearchMode() != null;
+        return AnalyticsResultViewer.build(game, seat, watch,
+                watch.isEnabled() ? selected -> watchTurn(path, game, selected) : null,
+                canBuild ? (build, selected) -> buildReplay(path, game, watch, build, selected) : null, turn);
+    }
+
+    private void buildReplay(Path path, GameResult game, JButton watch, JButton build, int turn) {
+        if (busy || ReplayPlayer.isPlaying()) {
+            return;
+        }
+        new Task<Void>("Rebuilding this game from its saved decks and seed…", unused -> {
+            build.setVisible(false);
+            watch.setText("Watch replay");
+            watch.setToolTipText("Step through the game from seat " + game.focusSeat());
+            watchTurn(path, game, turn);
+        }) {
+            @Override protected Void doInBackground() throws Exception {
+                if (!Files.isRegularFile(AnalyticsCommand.replayPath(path))) {
+                    ReplayBuilder.build(path, game);
+                }
+                return null;
+            }
+        }.execute();
+    }
+
+    private void watchTurn(Path path, GameResult game, int turn) {
+        watchGame(path, game, turn == 0 ? null : (view, events) -> view.getTurn() >= turn);
+    }
+
+    private void watchGame(Path path, GameResult game, BiPredicate<GameView, List<GameEvent>> target) {
+        if (busy || ReplayPlayer.isPlaying()) {
+            return;
+        }
+        Path recording = AnalyticsCommand.replayPath(path);
+        boolean recorded = Files.isRegularFile(recording);
+        if (!recorded && game.turnStates().isEmpty()) {
+            message("This game has no recorded positions.", WARNING);
+            return;
+        }
+        new Task<Path>("Preparing replay…", file -> {
+            try {
+                ReplayPlayer.stepThrough(file.toFile(), GuiBase.getInterface().getNewGuiGame(), !recorded, target);
+                message(path.getFileName().toString(), MUTED);
+            } catch (IOException ex) {
+                message(ex.getMessage(), WARNING);
+            }
+        }) {
+            @Override protected Path doInBackground() throws IOException {
+                return recorded ? recording : TurnReplay.create(game);
+            }
+        }.execute();
+    }
+
+    private void openBatchGame(Path folder, CommanderAnalyticsBatch.Game game, int seat, boolean watch) {
         if (busy) {
             return;
         }
@@ -418,13 +485,19 @@ public final class CommanderAnalyticsPanel extends JPanel {
             return;
         }
         loadGame(path, replay -> {
-            back.setText("Back to batch");
-            display(AnalyticsResultViewer.build(replay, seat), "Game " + game.game() + "  •  " + path.getFileName());
+            if (watch) {
+                watchGame(path, replay, null);
+            } else {
+                back.setText("Back to batch");
+                display(gameView(path, replay, seat, 0), "Game " + game.game() + "  •  " + path.getFileName());
+            }
         });
     }
 
     private void showBatch(Path folder, CommanderAnalyticsBatch.Summary summary) {
-        BatchDashboard dashboard = new BatchDashboard(summary, (game, seat) -> openBatchGame(folder, game, seat));
+        BatchDashboard dashboard = new BatchDashboard(summary,
+                (game, seat) -> openBatchGame(folder, game, seat, false),
+                game -> openBatchGame(folder, game, 1, true));
         if (SavedResults.DIRECTORY.equals(folder.toAbsolutePath().normalize().getParent())) {
             saveBatch = null;
             showResult(folder, dashboard);

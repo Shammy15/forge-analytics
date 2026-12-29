@@ -23,7 +23,9 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.IntConsumer;
 
 final class AnalyticsResultViewer {
     private AnalyticsResultViewer() {}
@@ -45,16 +47,27 @@ final class AnalyticsResultViewer {
         }
     }
 
-    static JPanel build(GameResult result, int seat) {
+    static JPanel build(GameResult result, int seat, JButton watch,
+                        IntConsumer watchTurn, BiConsumer<JButton, Integer> buildReplay, int turn) {
         JPanel panel = new JPanel(new BorderLayout(0, 12));
         panel.setOpaque(false);
-        JPanel heading = panel("insets 0, fillx, hidemode 3", "[grow,fill][]");
+        JPanel heading = panel("insets 0, fillx, hidemode 3", "[grow,fill][][][]");
         heading.add(label("Game results", 18, TEXT));
         JComboBox<String> seatChoice = combo(result.seats().stream()
                 .map(player -> "Seat " + player.seat() + " • " + player.deck().name()).toArray(String[]::new));
         seatChoice.setSelectedIndex(seat - 1);
         heading.add(seatChoice, "wmax 280");
         JTable activityTable = table(new DefaultTableModel());
+        if (buildReplay != null) {
+            JButton build = button("Build replay", false);
+            build.setToolTipText("Rerun this game from its saved decks and seed for step-by-step playback.");
+            build.addActionListener(e -> {
+                int row = activityTable.getSelectedRow();
+                buildReplay.accept(build, row < 0 ? 0 : (int) activityTable.getValueAt(row, 0));
+            });
+            heading.add(build, "w 145!, h 32!");
+        }
+        heading.add(watch, "w 160!, h 32!");
         panel.add(heading, BorderLayout.NORTH);
 
         JTabbedPane tabs = tabs();
@@ -65,7 +78,7 @@ final class AnalyticsResultViewer {
                 ? "This result contains no game log."
                 : String.join("\n", result.gameLog()));
         tabs.addTab("Stats", stats(result));
-        tabs.addTab("Turn activity", activity(result, tabs, log, seatChoice, activityTable));
+        tabs.addTab("Turn activity", activity(result, tabs, log, seatChoice, activityTable, watchTurn));
         tabs.addTab("Game log", scroll(log));
         Runnable refresh = () -> {
             overview.removeAll();
@@ -77,12 +90,26 @@ final class AnalyticsResultViewer {
         };
         seatChoice.addActionListener(event -> refresh.run());
         refresh.run();
+        if (turn > 0) {
+            selectTurn(tabs, activityTable, turn);
+        }
         panel.add(tabs);
         return panel;
     }
 
+    private static void selectTurn(JTabbedPane tabs, JTable table, int turn) {
+        tabs.setSelectedIndex(tabs.indexOfTab("Turn activity"));
+        for (int row = 0; row < table.getRowCount(); row++) {
+            if (Integer.valueOf(turn).equals(table.getValueAt(row, 0))) {
+                table.setRowSelectionInterval(row, row);
+                table.scrollRectToVisible(table.getCellRect(row, 0, true));
+                break;
+            }
+        }
+    }
+
     private static JPanel activity(GameResult result, JTabbedPane tabs, JTextArea log, JComboBox<String> seatChoice,
-                                   JTable table) {
+                                   JTable table, IntConsumer watchTurn) {
         JPanel panel = new JPanel(new BorderLayout(0, 8));
         panel.setOpaque(false);
         if (result.turnActivity().isEmpty()) {
@@ -161,12 +188,16 @@ final class AnalyticsResultViewer {
                     + "\nLongest streaks on completed own turns  •  No land play " + longest[0]
                     + "  •  No spells " + longest[1] + "  •  Empty hand at end " + longest[2]);
         };
+        JButton replayTurn = button("Watch selected turn", true);
         JButton openTurn = button("View selected turn in log", false);
+        replayTurn.setEnabled(false);
         openTurn.setEnabled(false);
         table.getSelectionModel().addListSelectionListener(event -> {
             boolean selected = table.getSelectedRow() >= 0;
             openTurn.setEnabled(selected);
+            replayTurn.setEnabled(selected && watchTurn != null);
         });
+        replayTurn.addActionListener(event -> watchTurn.accept((int) table.getValueAt(table.getSelectedRow(), 0)));
         openTurn.addActionListener(event -> {
             int row = table.getSelectedRow();
             if (row >= 0) {
@@ -182,6 +213,7 @@ final class AnalyticsResultViewer {
         refresh.run();
         JPanel controls = panel("insets 0, fillx");
         controls.add(openTurn, "right, pushx, w 250!, h 32!");
+        controls.add(replayTurn, "w 220!, h 32!");
         panel.add(controls, BorderLayout.NORTH);
         panel.add(scroll(table), BorderLayout.CENTER);
         panel.add(highlights, BorderLayout.SOUTH);
