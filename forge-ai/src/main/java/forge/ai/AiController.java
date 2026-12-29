@@ -1453,6 +1453,12 @@ public class AiController {
             if (recoverable != null || onlyRecoverable) {
                 return recoverable;
             }
+            if (ExilePlayAi.isDiscardForExilePlay(sa)) {
+                Card chosen = ExilePlayAi.chooseDiscard(player, sa, validCards);
+                if (chosen != null) {
+                    return new CardCollection(chosen);
+                }
+            }
         }
 
         Card sourceCard = null;
@@ -2225,6 +2231,10 @@ public class AiController {
             }
             if (landsWannaPlay != null && !landsWannaPlay.isEmpty()) {
                 // TODO search for other land it might want to play?
+                // Prefer exile when the usual land planner has equivalent options.
+                if (landsWannaPlay.size() > 1) {
+                    landsWannaPlay.sort(Comparator.comparing(c -> !c.isInZone(ZoneType.Exile)));
+                }
                 Card land = chooseBestLandToPlay(landsWannaPlay);
                 if (land != null && (!game.getPhaseHandler().is(PhaseType.MAIN1) || !isSafeToHoldLandDropForMain2(land))) {
                     final List<SpellAbility> abilities = land.getAllPossibleAbilities(player, true);
@@ -2665,6 +2675,7 @@ public class AiController {
             }
             final Card h = spellAbility.getHostCard();
             return h != null && ((ComputerUtilCard.isCardRemAIDeck(h) && !flatMc
+                    && !ExilePlayAi.supportsVariableExileDraw(spellAbility)
                     && !("Scapeshift".equals(h.getName()) && RampPlan.valakutAccessible(player) && RampPlan.scapeshiftLethal(player)))
                     || ("Scapeshift".equals(h.getName()) && RampPlan.scapeshiftMustWait(player))
                     || (ComboAssembly.deadOnArrival(player, spellAbility) && vetoed(spellAbility, "dead-on-arrival"))

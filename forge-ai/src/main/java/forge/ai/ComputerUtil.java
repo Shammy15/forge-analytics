@@ -1404,6 +1404,10 @@ public class ComputerUtil {
         final Card card = sa.getHostCard();
         final CardState cardState = card.isFaceDown() ? card.getState(CardStateName.Original) : card.getCurrentState();
 
+        if (ExilePlayAi.hasExileAccess(ai, sa) || ExilePlayAi.prioritizeUpkeep(ai, sa)) {
+            return true;
+        }
+
         if (card.hasSVar("PlayMain1")) {
             if (card.getSVar("PlayMain1").equals("ALWAYS") || sa.getPayCosts().hasNoManaCost()) {
                 return true;

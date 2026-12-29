@@ -702,6 +702,10 @@ public class ComputerUtilAbility {
             }
 
             if (source != null) {
+                // Spend limited play permissions before competing hand spells.
+                if (ExilePlayAi.hasExileAccess(ai, sa) || ExilePlayAi.prioritizeUpkeep(ai, sa)) {
+                    p += 6;
+                }
                 // puts creatures in front of spells
                 if (source.isCreature()) {
                     p += 1;
