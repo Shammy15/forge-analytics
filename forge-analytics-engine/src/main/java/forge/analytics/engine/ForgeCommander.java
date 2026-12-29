@@ -40,6 +40,11 @@ public final class ForgeCommander {
     }
 
     public GameResult play(long seed, int focusSeat, List<SeatInput> inputs, AiSearchMode searchMode) throws Exception {
+        return play(seed, focusSeat, inputs, searchMode, 120);
+    }
+
+    public GameResult play(long seed, int focusSeat, List<SeatInput> inputs, AiSearchMode searchMode,
+                           int timeoutSeconds) throws Exception {
         if (inputs.size() != 4 || focusSeat < 1 || focusSeat > 4) {
             throw new IllegalArgumentException("A Commander game requires four seats and a valid focus seat.");
         }
@@ -74,7 +79,7 @@ public final class ForgeCommander {
         game.subscribeToEvents(metrics);
 
         long started = System.nanoTime();
-        TimeLimitedCodeBlock.runWithTimeout(() -> match.startGame(game), 120, TimeUnit.SECONDS);
+        TimeLimitedCodeBlock.runWithTimeout(() -> match.startGame(game), timeoutSeconds, TimeUnit.SECONDS);
         long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
         return metrics.result(seed, focusSeat, BuildInfo.getVersionString(), assets, elapsed, searchMode);
     }
